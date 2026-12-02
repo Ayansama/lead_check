@@ -1,36 +1,29 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# roister
 
-## Getting Started
+## Overview
 
-First, run the development server:
+This is the deployable Next.js foundation for a lead qualification app. It currently provides a PostgreSQL connection, one migrated `campaigns` table, and a database health endpoint. Lead qualification features have not been added yet.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## Local setup
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+1. Run `npm install`.
+2. Copy `.env.example` to `.env` and fill in the Neon connection strings.
+3. Run `npm run db:migrate` to apply the checked-in migration.
+4. Run `npm run dev` and open `http://localhost:3000`.
+5. Open `/api/health` to check the database connection.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+For a Node.js deployment such as Railway, set the environment variables, run `npm run build` during deployment, and use `npm start` as the start command. The start script applies migrations before serving requests.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Environment variables
 
-## Learn More
+- `DATABASE_URL`: Neon pooled PostgreSQL connection string for application requests.
+- `DATABASE_URL_UNPOOLED`: Neon direct PostgreSQL connection string for migrations. Falls back to `DATABASE_URL` if omitted.
+- `LLM_API_KEY`: Reserved for later lead qualification features; unused by this foundation.
 
-To learn more about Next.js, take a look at the following resources:
+## Architecture
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Next.js serves the home page and `/api/health` route. The server uses one shared `pg` pool with SSL and Drizzle ORM. Drizzle Kit manages the checked-in PostgreSQL migration. The `campaigns` table is the only application table so far.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Large-dataset handling
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Placeholder: CSV import, batch processing, and large-dataset handling are outside this foundation's scope. Document the implemented approach when those features are added.
