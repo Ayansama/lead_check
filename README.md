@@ -2,7 +2,7 @@
 
 ## Overview
 
-This is the deployable Next.js foundation for a lead qualification app. It currently provides a PostgreSQL connection, one migrated `campaigns` table, and a database health endpoint. Lead qualification features have not been added yet.
+roister is a lead qualification app in development. The deployed scaffold provides a database health endpoint. Phase 1 adds independently tested email, domain and name rules for the qualification pipeline.
 
 ## Local setup
 
@@ -26,4 +26,10 @@ Next.js serves the home page and `/api/health` route. The server uses one shared
 
 ## Large-dataset handling
 
-Placeholder: CSV import, batch processing, and large-dataset handling are outside this foundation's scope. Document the implemented approach when those features are added.
+The cleaning and validation functions process one record at a time and keep no list of leads in memory. Import and dataset benchmarks are planned for later phases.
+
+## Cleaning and validation
+
+`src/lib/validation/email.ts` checks ordinary business email syntax and returns a trimmed, lowercase duplicate key. `domain.ts` checks eligible addresses against the company website. A public mailbox passes only for its exact provider host. Business domains can match across TLDs by registrable label (using the public suffix list via tldts). A missing or unusable company host yields `unverified_domain`.
+
+`src/lib/cleaning/names.ts` removes first-name honorifics and symbols, and cleans company suffixes and headlines for export. Run the assignment examples with `npx vitest run src/tests/cleaning.test.ts`.
