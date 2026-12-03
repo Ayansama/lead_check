@@ -2,7 +2,7 @@
 
 ## Overview
 
-roister is a lead qualification app in development. The deployed scaffold provides a database health endpoint. Phase 1 adds independently tested email, domain and name rules for the qualification pipeline.
+roister is a lead qualification app in development. It provides a campaign API, database health endpoint and independently tested qualification rules.
 
 ## Local setup
 
@@ -22,11 +22,13 @@ For a Node.js deployment such as Railway, set the environment variables, run `np
 
 ## Architecture
 
-Next.js serves the home page and `/api/health` route. The server uses one shared `pg` pool with SSL and Drizzle ORM. Drizzle Kit manages the checked-in PostgreSQL migration. The `campaigns` table is the only application table so far.
+Next.js serves the home page, health endpoint and campaign API. The server uses one shared pg pool with SSL and Drizzle ORM. Drizzle Kit applies the migrations in order. Each lead belongs to a campaign and retains its raw input, normalized keys and nullable stage outcomes.
+
+Create a draft with `POST /api/campaigns` and a JSON body such as `{"name":"Market research"}`. List active campaigns with `GET /api/campaigns`. Use `GET` or `PATCH` on `/api/campaigns/{id}` to view or rename one. `DELETE` archives it and preserves its leads. Archived campaigns disappear from active API reads. Campaign tests run the route handlers and migrations on an isolated in-memory PostgreSQL engine (PGlite).
 
 ## Large-dataset handling
 
-The cleaning and validation functions process one record at a time and keep no list of leads in memory. Import and dataset benchmarks are planned for later phases.
+The cleaning and validation functions process one record at a time. A unique campaign and source-record pair identifies each input row, including rows with duplicate emails. Campaign-scoped indexes support preprocessing, fit lookups and final qualification. Dataset benchmarks are planned for the scale phase.
 
 ## Cleaning and validation
 

@@ -8,6 +8,13 @@
       "when": 1796235737498,
       "tag": "0000_young_ozymandias",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796271833443,
+      "tag": "0001_campaign_lifecycle",
+      "breakpoints": true
     }
   ]
 }
