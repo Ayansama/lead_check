@@ -29,6 +29,20 @@
       "when": 1796272909536,
       "tag": "0003_icp_prompts_and_runs",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796292718455,
+      "tag": "0004_company_worker",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796293649786,
+      "tag": "0005_title_qualification",
+      "breakpoints": true
     }
   ]
 }

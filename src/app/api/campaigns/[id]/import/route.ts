@@ -1,3 +1,4 @@
+import { uploadFilename } from "../../filename";
 import { z } from "zod";
 import { importCsv } from "../../../../../lib/csv/import";
 import { CampaignError } from "../../../../../lib/db/campaign-lock";
@@ -12,7 +13,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!request.body) return Response.json({ error: "The CSV body is empty." }, { status: 400 });
 
   try {
-    await importCsv(id, request.headers.get("x-filename")?.trim() || "leads.csv", request.body);
+    await importCsv(id, uploadFilename(request, "leads.csv"), request.body);
     return Response.json(await preprocess(id));
   } catch (error) {
     if (error instanceof CampaignError) return Response.json({ error: error.message }, { status: error.status });

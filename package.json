@@ -11,15 +11,22 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "test": "vitest run",
-    "smoke:llm": "tsx scripts/smoke-llm.ts"
+    "smoke:llm": "tsx scripts/smoke-llm.ts",
+    "scale": "node scripts/scale.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/dm-sans": "^5.3.0",
+    "class-variance-authority": "^0.7.1",
+    "cn": "^0.4.0",
     "csv-parse": "^7.0.3",
     "dotenv": "^18.0.10",
     "drizzle-kit": "^0.31.11",
     "drizzle-orm": "^0.45.4",
+    "lucide-react": "^1.87.0",
     "next": "16.4.6",
+    "p-limit": "^6.2.0",
     "pg": "^8.23.1",
+    "radix-ui": "^1.8.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "tldts": "^7.6.4",
@@ -28,6 +35,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
+    "@tailwindcss/postcss": "^4.3.3",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/pg": "^8.23.1",

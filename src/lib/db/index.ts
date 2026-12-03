@@ -13,8 +13,6 @@ const globalForDb = globalThis as typeof globalThis & { pgPool?: Pool };
 export const pool =
   globalForDb.pgPool ?? new Pool({ connectionString, ssl: true });
 
-if (process.env.NODE_ENV !== "production") {
-  globalForDb.pgPool = pool;
-}
+globalForDb.pgPool = pool;
 
 export const db = drizzle(pool, { schema });

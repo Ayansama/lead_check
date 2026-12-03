@@ -2,28 +2,36 @@
 
 ## Overview
 
-roister is a lead qualification app in development. It preprocesses lead lists, generates editable company-fit and title-fit prompts from an ICP PDF, and snapshots the reviewed prompts for scoring.
+roister qualifies lead lists against an ICP PDF. Review the generated company and title prompts, start the run, then inspect the lead decisions and download the cleaned, qualified CSV.
 
 ## Local setup
 
-1. Run `npm install`.
-2. Copy `.env.example` to `.env` and fill in the Neon connection strings.
-3. Run `npm run db:migrate` to apply the checked-in migration.
+1. From the directory containing `package.json`, run `npm ci`.
+2. Copy `.env.example` to `.env`. Set both Neon connection strings and the Groq API key. The model has a default.
+3. Run `npm run db:migrate` to apply the checked-in migrations.
 4. Run `npm run dev` and open `http://localhost:3000`.
 5. Open `/api/health` to check the database connection.
 
 For a Node.js deployment such as Railway, set the environment variables, run `npm run build` during deployment, and use `npm start` as the start command. The start script applies migrations before serving requests.
 
+The [public repository](https://github.com/Ayansama/lead_check) tracks the Railway service. On 3 December 2026, GitHub's latest successful Railway deployment pointed to `0492103`, the database-health scaffold. Verification of the campaign workflow on the public service is pending deployment of the new code and confirmation of the service domain.
+
 ## Environment variables
 
 - `DATABASE_URL`: Neon pooled PostgreSQL connection string for application requests.
 - `DATABASE_URL_UNPOOLED`: Neon direct PostgreSQL connection string for migrations. Falls back to `DATABASE_URL` if omitted.
-- `LLM_API_KEY` is the server-side Groq API key used to generate prompts.
+- `LLM_API_KEY` is the server-side Groq API key for prompt generation, company scoring and title scoring.
 - `LLM_MODEL` selects the Groq chat model. It defaults to `openai/gpt-oss-20b` and must support strict JSON Schema output and temperature zero.
 
 ## Architecture
 
-Next.js serves the home page, health endpoint and campaign API. The server uses one shared pg pool with SSL and Drizzle ORM. Drizzle Kit applies the migrations in order. Each lead belongs to a campaign and retains its raw input, normalized keys and nullable stage outcomes.
+Next.js serves the campaign dashboard, detail pages, health endpoint and campaign API. The server uses one shared pg pool with SSL and Drizzle ORM. Drizzle Kit applies the migrations in order. Each lead belongs to a campaign and retains its raw input, normalized keys and nullable stage outcomes.
+
+### Browser workflow
+
+From **Campaigns**, choose **Create campaign**, name it, and upload the CSV and ICP PDF. Open **Prompts** to generate and edit both drafts, then start qualification. **Overview** shows progress and stage counts. Refreshing the page reconnects to the saved run. **Files** shows input metadata. **Leads** supports server-side filters and pagination, links to the frozen prompts and downloads the full qualified CSV.
+
+The interface uses shadcn/ui components, Tailwind CSS and a locally served DM Sans font. While a run is active, the browser polls `GET /api/campaigns/{id}/progress` every two seconds after the previous request finishes. Polling stops at completion. The endpoint reads counters and lead aggregates within one read-only PostgreSQL snapshot. Each stage counts its own stored outcome, so later drops preserve earlier fit counts. Unique evaluations and provider requests appear separately. The results table requests 25 leads at a time.
 
 Create a draft with `POST /api/campaigns` and a JSON body such as `{"name":"Market research"}`. List active campaigns with `GET /api/campaigns`. Use `GET` or `PATCH` on `/api/campaigns/{id}` to view or rename one. `DELETE` archives it and preserves its leads. Archived campaigns disappear from active API reads. Campaign tests run the route handlers and migrations on an isolated in-memory PostgreSQL engine (PGlite).
 
@@ -54,17 +62,67 @@ Invoke-RestMethod "$campaignUrl/prompts"
 
 To edit, send `PATCH` to the same prompts endpoint with a JSON object containing `companyPrompt`, `titlePrompt`, or both. Edits preserve whitespace. Replacing the ICP with different text clears the drafts. If an edit or replacement takes place during generation, the older response receives HTTP 409.
 
-Once reviewed, send `POST /api/campaigns/{id}/runs`. One transaction stores the exact prompts, SHA-256 hashes and model in `processing_runs`, links eligible leads and queues company fit. Repeating the request returns the existing run. Use `GET /api/campaigns/{id}/prompts` to reload the drafts and frozen snapshot. Phase 5 will process queued runs.
+Once reviewed, send `POST /api/campaigns/{id}/runs`. One transaction stores the exact prompts, SHA-256 hashes and model in `processing_runs`, links eligible leads and queues company fit. Repeating the request returns the existing run. Use `GET /api/campaigns/{id}/prompts` to reload the drafts and frozen snapshot.
+
+### Company-fit worker
+
+Next.js starts one polling loop in the same Node process as the API, including on Railway. After starting a run, poll `GET /api/campaigns/{id}/runs/{runId}` for stage, status, distinct company and title evaluations, provider attempts, and company-fit lead counts. The worker discovers queued runs and expired leases on startup and continues through title fit, post-fit checks and final qualification.
+
+Company keys use the website hostname, ignoring a leading `www.`. With no usable website, the key combines the cleaned company name with available geography and industry. Rows without enough identifying evidence get individual keys. An explicit CSV `Segment` separates different segment criteria. For the supplied single-segment CSV, the reviewed campaign prompt supplies the segment. The worker uses the profile with the most populated company fields for each key, breaking ties by earliest source record.
+
+The worker prepares keys in groups of 250 leads, then scores up to eight distinct companies per chunk with at most three calls in flight. Each call sends company fields and an opaque key, uses the run's frozen model and prompt, and validates the returned key and classification. Transient failures and invalid replies get up to three attempts with exponential backoff and jitter. A provider-specified wait above two minutes ends the evaluation with an error. An exhausted evaluation records `company_error` and its diagnostic on affected leads. Business rejections record `company_no_fit`.
+
+Each lease lasts 60 seconds and renews every 15 seconds while scoring. Lead outcomes and run counters commit together after the database checks ownership and expiry. Restarting resumes pending keys. A crash after a provider reply and before its database commit can repeat that call. Attempt counts cover committed evaluations. Run `npx vitest run src/tests/company-fit.test.ts` for deduplication, concurrency, retries and lease recovery.
 
 Run `npx vitest run src/tests/prompts.test.ts` for isolated PDF, database, provider and API tests. Run `npm run smoke:llm` for a live Groq check with a synthetic ICP. The command checks that both prompts include the segment and that the title prompt includes its decision-maker.
 
+### Qualification and export
+
+Only leads whose companies passed enter title scoring. Each request uses the frozen title prompt and model and carries up to 40 unique normalized title/segment pairs. Each returned ID must occur exactly once. Failed batches retain diagnostics and count as errors after retries. A missing title records an error without a provider call.
+
+After both fits pass, the worker checks public-mailbox and company domains, cleans first and company names, and persists final membership. Runs end as `completed` or `completed_with_errors`. Both allow export. Input rows, including drops and errors, remain available for inspection.
+
+- `GET /api/campaigns/{id}/leads?page=1&pageSize=50` returns source-ordered rows and a filtered total. Page size ranges from 1 to 100. Filter by `companyFit` or `titleFit` (fit, no_fit, error), or `status` (qualified, pending, dropped, error). Dropped includes every row with a drop reason.
+- `GET /api/campaigns/{id}/export` streams all qualified rows in original order, using the original headers and cleaned First Name and Company Name. An empty result downloads as a header-only CSV. An unfinished campaign returns HTTP 409.
+- Run `npx vitest run src/tests/qualification.test.ts` to verify batch boundaries, restart recovery, malformed replies, reconciled fixture counts and export quoting.
+
 ## Large-dataset handling
 
-The server streams CSV parsing with backpressure and writes batches of up to 250 records in a single upload transaction. After publication, preprocessing locks one campaign per transaction and checks up to 250 rows in source order. An indexed lookup of earlier normalized emails keeps the first valid occurrence across batches. Each committed chunk can be resumed by resending the file. The 30,000-row benchmark is scheduled for Phase 8.
+A Chrome walkthrough of the local production build used a synthetic 32-row CSV, a text-based ICP PDF, PostgreSQL and the live Groq provider. Three preprocessing drops left 29 leads sharing one company and one title. One company request and one title request scored them. One personal-email drop left 28 qualified leads. After a mid-run refresh, the UI showed the saved result and the exact edited prompt. Exporting with the dropped-leads filter selected still produced all 28 qualified rows across the 25-row page boundary.
+
+The full supplied CSV and ICP were exercised through the local production HTTP API with Groq and isolated PostgreSQL. Of 337 imported rows, 210 survived preprocessing. Across 147 unique company evaluations and 356 provider attempts, 10 leads passed, 134 received no_fit, and 66 had a company-evaluation error. Seven distinct title keys fit in one request. Nine leads passed title fit and one received no_fit. All nine passed post-fit checks. The qualified API total and parsed CSV record count both equaled nine. This run finished as `completed_with_errors`. These are observed model outcomes for that run.
+
+The server streams CSV parsing with backpressure and writes batches of up to 250 records in a single upload transaction. After publication, preprocessing locks one campaign per transaction and checks up to 250 rows in source order. An indexed lookup of earlier normalized emails keeps the first valid occurrence across batches. Each committed chunk can be resumed by resending the file.
+
+### Reproduce the local scale benchmark
+
+On 3 December 2026 the production build processed 30,000 synthetic source records (26,775,494 bytes in 404 upload chunks) on Windows with Node 20.14 and PostgreSQL 18.4. The benchmark used a simulated provider. Campaign creation through streaming export took **84.37 seconds**, or **355.6 source records per second**. Import and preprocessing took 9.53 seconds. The total includes 61.34 seconds from process termination to observing a newly committed company batch after lease recovery. Peak resident memory was 200.7 MiB for the app and 91.9 MiB for the driver.
+
+| Stage | Observed result |
+| --- | --- |
+| Import | 27,000 leads and 3,000 records with the wrong column count |
+| Preprocessing | 3,000 blank, 3,000 malformed and 3,000 duplicate emails. 18,000 survivors |
+| Company fit | 15,000 fit and 3,000 no-fit leads. 240 unique companies, 240 requests, peak concurrency of 3 |
+| Title fit | 12,000 fit and 3,000 no-fit leads. 166 unique title/context keys in batches of 40, 40, 40, 40 and 6 |
+| Post-fit checks | 3,000 personal emails and 3,000 domain mismatches |
+| Final and export | 6,000 qualified. All 6,000 exported with the original headers and in source order |
+
+The import and export use database batches of up to 250 records. The run completed with zero classification errors. All eight company decisions saved before restart were reused. The measured scoring time includes synthetic responses. The Groq sample results above cover actual provider behavior.
+
+Install PostgreSQL server tools with `initdb` and `pg_ctl` on PATH, or set `PG_BIN` in your shell to their directory. For example, in PowerShell use `$env:PG_BIN = 'C:\Program Files\PostgreSQL\18\bin'`. Run these commands from the repository root.
+
+```sh
+npm run build
+npm run scale -- --rows 30000
+```
+
+The runner creates a loopback-only PostgreSQL cluster in a temporary directory, upgrades a campaign created under the first migration, and reapplies the migrations to check replay. It starts the production Next.js build with a deterministic provider loaded only in the benchmark subprocess. It generates a 49-column CSV incrementally, uploads a synthetic ICP, freezes the generated prompts, and kills the app after its first eight company decisions commit. A new process resumes using the normal lease timeout. The runner checks every stage count, unique evaluations, provider calls, filtered pagination and the full streamed export in source order. It reports elapsed time and peak resident memory for the Next.js and driver processes separately. PostgreSQL memory is outside those measurements.
 
 The supplied 49-column sample was uploaded through the production build to an isolated PostgreSQL 18 database. All 337 source records imported. Preprocessing dropped 114 for blank email, 6 for malformed email and 7 for duplicate email, leaving 210 for company evaluation. Replaying the upload returned identical counts and survivor IDs.
 
 Prompt generation runs once per requested draft pair, independent of lead count. The run stores one copy of the reviewed pair and assigns its ID to eligible leads in one SQL update. In the production HTTP check, the supplied two-page PDF yielded 1,635 characters. A separate synthetic ICP exercised live generation and review. Starting twice returned the same snapshot and linked all 210 eligible sample leads to one queued run.
+
+In a local production-build recovery check with PostgreSQL 18 and Groq, the first Node process committed one company and exited. After the lease expired, Next.js picked up the remaining two. The five-lead software ICP fixture finished with three fit leads, two business rejections, zero errors and three provider attempts in total. A separate empty run reached the title stage with zero company evaluations.
 
 ## Cleaning and validation
 

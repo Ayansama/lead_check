@@ -7,7 +7,7 @@ const publicMailboxes = new Set([
   "protonmail.com", "proton.me",
 ]);
 
-function companyHost(value: string | null | undefined) {
+export function companyHost(value: string | null | undefined) {
   const website = value?.trim();
   if (!website) return null;
   try {

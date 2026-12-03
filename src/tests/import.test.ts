@@ -37,6 +37,18 @@ const upload = (id: string, content: string, type = "text/csv") => POST(new Requ
 const savedRows = (id: string) => db.select().from(leads).where(eq(leads.campaignId, id)).orderBy(leads.sourceRecord);
 const getCampaign = async (id: string) => (await db.select().from(campaigns).where(eq(campaigns.id, id)))[0];
 
+it("keeps a browser upload's Unicode filename and accepts a legacy filename after invalid encoding", async () => {
+  for (const [encoded, expected] of [[encodeURIComponent("企業.csv"), "企業.csv"], ["%zz", "legacy.csv"]]) {
+    const id = await newCampaign();
+    const response = await POST(new Request("http://localhost/import", {
+      method: "POST", headers: { "Content-Type": "text/csv", "X-Filename-UTF8": encoded, "X-Filename": "legacy.csv" },
+      body: csv,
+    }), { params: Promise.resolve({ id }) });
+    expect(response.status).toBe(200);
+    expect((await getCampaign(id)).importFilename).toBe(expected);
+  }
+});
+
 it("retains logical positions and raw values, resumes between chunks and replays the same bytes", async () => {
   const id = await newCampaign();
   await importCsv(id, "sample.csv", body(csv));

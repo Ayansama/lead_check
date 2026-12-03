@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CampaignError } from "../db/campaign-lock";
-import type { ChatClient } from "./client";
+import { withLlmRetries, type ChatClient } from "./client";
 
 const promptText = z.string().refine(value => value.trim().length > 0 && !value.includes("\0"));
 export const promptPair = z.strictObject({ companyPrompt: promptText, titlePrompt: promptText });
@@ -20,7 +20,7 @@ const instructions = [
 ].join("\n");
 
 export async function generatePromptPair(client: ChatClient, icpText: string): Promise<PromptPair> {
-  const content = await client.complete(instructions, icpText, output);
+  const content = await withLlmRetries(() => client.complete(instructions, icpText, output));
   try {
     return promptPair.parse(JSON.parse(content));
   } catch {

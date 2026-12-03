@@ -13,8 +13,27 @@ function loadDatabase() {
 }
 
 async function findRun(tx: CampaignTransaction, id: string) {
-  const [run] = await tx.select().from(processingRuns).where(eq(processingRuns.campaignId, id));
+  const [run] = await tx.select(runFields).from(processingRuns).where(eq(processingRuns.campaignId, id));
   return run ?? null;
+}
+
+const runFields = {
+  id: processingRuns.id, campaignId: processingRuns.campaignId, createdAt: processingRuns.createdAt,
+  status: processingRuns.status, stage: processingRuns.stage, model: processingRuns.model,
+  companyPrompt: processingRuns.companyPrompt, companyHash: processingRuns.companyHash,
+  titlePrompt: processingRuns.titlePrompt, titleHash: processingRuns.titleHash,
+  companyEvaluations: processingRuns.companyEvaluations, companyAttempts: processingRuns.companyAttempts,
+  companyFitLeads: processingRuns.companyFitLeads, companyNoFitLeads: processingRuns.companyNoFitLeads,
+  companyErrorLeads: processingRuns.companyErrorLeads,
+  titleEvaluations: processingRuns.titleEvaluations, titleAttempts: processingRuns.titleAttempts,
+};
+
+export async function getRun(campaignId: string, runId: string) {
+  const { db } = await loadDatabase();
+  const [run] = await db.select(runFields).from(processingRuns)
+    .innerJoin(campaigns, eq(processingRuns.campaignId, campaigns.id))
+    .where(and(eq(campaigns.id, campaignId), eq(processingRuns.id, runId), isNull(campaigns.archivedAt)));
+  return run;
 }
 
 async function withEditableCampaign<T>(id: string, work: (tx: CampaignTransaction, campaign: Campaign) => Promise<T>) {
@@ -89,7 +108,7 @@ export async function startRun(id: string) {
     const [run] = await tx.insert(processingRuns).values({
       campaignId: id, companyPrompt, titlePrompt, model: promptModel,
       companyHash: sha256(companyPrompt), titleHash: sha256(titlePrompt),
-    }).returning();
+    }).returning(runFields);
     await tx.update(leads).set({ runId: run.id }).where(and(eq(leads.campaignId, id), isNull(leads.dropReason)));
     await tx.update(campaigns).set({ status: "queued" }).where(eq(campaigns.id, id));
     return { run, created: true };
