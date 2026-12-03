@@ -2,7 +2,7 @@
 
 ## Overview
 
-roister is a lead qualification app in development. It provides a campaign API, database health endpoint and independently tested qualification rules.
+roister is a lead qualification app in development. It creates campaigns, imports lead lists and identifies blank, malformed and duplicate email addresses.
 
 ## Local setup
 
@@ -26,9 +26,23 @@ Next.js serves the home page, health endpoint and campaign API. The server uses 
 
 Create a draft with `POST /api/campaigns` and a JSON body such as `{"name":"Market research"}`. List active campaigns with `GET /api/campaigns`. Use `GET` or `PATCH` on `/api/campaigns/{id}` to view or rename one. `DELETE` archives it and preserves its leads. Archived campaigns disappear from active API reads. Campaign tests run the route handlers and migrations on an isolated in-memory PostgreSQL engine (PGlite).
 
+### CSV import
+
+Send a UTF-8 CSV as the request body. In PowerShell, replace `CAMPAIGN_ID` and the path with your draft campaign ID and file.
+
+```powershell
+curl.exe -X POST "http://localhost:3000/api/campaigns/CAMPAIGN_ID/import" -H "Content-Type: text/csv" -H "X-Filename: leads.csv" --data-binary "@C:/path/to/leads.csv"
+```
+
+The importer requires the sample's `Email`, `First Name`, `Last Name`, `Title`, `Company Name` and `Company Website` headers. It accepts additional columns and any column order. Headers must be unique and nonblank. The campaign retains the filename (default `leads.csv`), original header order and SHA-256 of the file bytes. Each lead stores the original field values and a one-based data-record number. A quoted multiline field belongs to one record.
+
+The response reports source records, imported leads, import errors, email drops by reason and preprocessing survivors. Rows with the wrong number of fields or a null character get a diagnostic in `import_errors`. An unreadable CSV or disconnected upload rolls back the import. Resend the entire file after an interruption. Once published, the same bytes resume or replay preprocessing. Different bytes return HTTP 409.
+
 ## Large-dataset handling
 
-The cleaning and validation functions process one record at a time. A unique campaign and source-record pair identifies each input row, including rows with duplicate emails. Campaign-scoped indexes support preprocessing, fit lookups and final qualification. Dataset benchmarks are planned for the scale phase.
+The server streams CSV parsing with backpressure and writes batches of up to 250 records in a single upload transaction. After publication, preprocessing locks one campaign per transaction and checks up to 250 rows in source order. An indexed lookup of earlier normalized emails keeps the first valid occurrence across batches. Each committed chunk can be resumed by resending the file. The 30,000-row benchmark is scheduled for Phase 8.
+
+The supplied 49-column sample was uploaded through the production build to an isolated PostgreSQL 18 database. All 337 source records imported. Preprocessing dropped 114 for blank email, 6 for malformed email and 7 for duplicate email, leaving 210 for company evaluation. Replaying the upload returned identical counts and survivor IDs.
 
 ## Cleaning and validation
 

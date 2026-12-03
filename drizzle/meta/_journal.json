@@ -15,6 +15,13 @@
       "when": 1796271833443,
       "tag": "0001_campaign_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796272211677,
+      "tag": "0002_csv_import",
+      "breakpoints": true
     }
   ]
 }
