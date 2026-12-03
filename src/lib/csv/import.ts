@@ -4,7 +4,7 @@ import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { pipeline } from "node:stream/promises";
 import { CsvError, parse } from "csv-parse";
 import { eq } from "drizzle-orm";
-import { ImportError, lockImportCampaign, type ImportTransaction } from "../db/import-campaign";
+import { CampaignError, lockActiveCampaign, type CampaignTransaction } from "../db/campaign-lock";
 import { campaigns, importErrors, leads } from "../db/schema";
 
 const batchSize = 250;
@@ -12,13 +12,13 @@ const requiredHeaders = ["First Name", "Last Name", "Title", "Email", "Company N
 
 function validateHeaders(headers: string[]) {
   if (headers.some(name => !name.trim() || name.includes("\0")) || new Set(headers).size !== headers.length) {
-    throw new ImportError("CSV headers must be nonblank and unique.", 400);
+    throw new CampaignError("CSV headers must be nonblank and unique.", 400);
   }
   const missing = requiredHeaders.filter(name => !headers.includes(name));
-  if (missing.length) throw new ImportError(`Missing CSV columns: ${missing.join(", ")}.`, 400);
+  if (missing.length) throw new CampaignError(`Missing CSV columns: ${missing.join(", ")}.`, 400);
 }
 
-async function storeRecords(tx: ImportTransaction, campaignId: string, records: AsyncIterable<string[]>) {
+async function storeRecords(tx: CampaignTransaction, campaignId: string, records: AsyncIterable<string[]>) {
   let headers: string[] | undefined;
   let sourceRecord = 0;
   const rows: (typeof leads.$inferInsert)[] = [];
@@ -46,7 +46,7 @@ async function storeRecords(tx: ImportTransaction, campaignId: string, records: 
     }
     if (rows.length + errors.length >= batchSize) await flush();
   }
-  if (!headers) throw new ImportError("The CSV is missing its header.", 400);
+  if (!headers) throw new CampaignError("The CSV is missing its header.", 400);
   await flush();
   return headers;
 }
@@ -54,13 +54,13 @@ async function storeRecords(tx: ImportTransaction, campaignId: string, records: 
 export async function importCsv(campaignId: string, filename: string, body: ReadableStream<Uint8Array>) {
   const { db } = await import("../db/index");
   await db.transaction(async tx => {
-    const campaign = await lockImportCampaign(tx, campaignId);
+    const campaign = await lockActiveCampaign(tx, campaignId);
     const source = Readable.fromWeb(body as NodeReadableStream<Uint8Array>);
     const digest = createHash("sha256");
     if (campaign.importSha256) {
       for await (const chunk of source) digest.update(chunk);
       if (digest.digest("hex") !== campaign.importSha256) {
-        throw new ImportError("This campaign already contains a different CSV.", 409);
+        throw new CampaignError("This campaign already contains a different CSV.", 409);
       }
       return;
     }
@@ -77,7 +77,7 @@ export async function importCsv(campaignId: string, filename: string, body: Read
       });
     } catch (error) {
       if (error instanceof CsvError) {
-        throw new ImportError(`Invalid CSV near line ${error.lines}: ${error.code}.`, 400);
+        throw new CampaignError(`Invalid CSV near line ${error.lines}: ${error.code}.`, 400);
       }
       throw error;
     }

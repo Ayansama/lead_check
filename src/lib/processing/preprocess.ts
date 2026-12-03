@@ -1,5 +1,5 @@
 import { and, count, eq, inArray, sql } from "drizzle-orm";
-import { ImportError, lockImportCampaign } from "../db/import-campaign";
+import { CampaignError, lockActiveCampaign } from "../db/campaign-lock";
 import { campaigns, importErrors, leads } from "../db/schema";
 import { checkEmail } from "../validation/email";
 
@@ -8,8 +8,8 @@ const earlyDrops = ["blank_email", "malformed_email", "duplicate_email"] as cons
 export async function preprocessChunk(campaignId: string, size = 250) {
   const { db } = await import("../db/index");
   return db.transaction(async tx => {
-    const campaign = await lockImportCampaign(tx, campaignId);
-    if (campaign.importStatus === "empty") throw new ImportError("Import a CSV first.", 409);
+    const campaign = await lockActiveCampaign(tx, campaignId);
+    if (campaign.importStatus === "empty") throw new CampaignError("Import a CSV first.", 409);
     if (campaign.importStatus === "preprocessed") return false;
     const pending = await tx.select({ id: leads.id, email: sql<string>`${leads.raw}->>'Email'` })
       .from(leads).where(and(eq(leads.campaignId, campaignId), eq(leads.preprocessed, false)))

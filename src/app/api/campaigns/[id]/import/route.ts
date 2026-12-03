@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { importCsv } from "../../../../../lib/csv/import";
-import { ImportError } from "../../../../../lib/db/import-campaign";
+import { CampaignError } from "../../../../../lib/db/campaign-lock";
 import { preprocess } from "../../../../../lib/processing/preprocess";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -15,7 +15,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     await importCsv(id, request.headers.get("x-filename")?.trim() || "leads.csv", request.body);
     return Response.json(await preprocess(id));
   } catch (error) {
-    if (error instanceof ImportError) return Response.json({ error: error.message }, { status: error.status });
+    if (error instanceof CampaignError) return Response.json({ error: error.message }, { status: error.status });
     throw error;
   }
 }

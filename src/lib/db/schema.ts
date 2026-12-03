@@ -10,6 +10,12 @@ export const campaigns = pgTable("campaigns", {
   importFilename: text("import_filename"),
   importSha256: text("import_sha256"),
   importHeaders: jsonb("import_headers").$type<string[]>(),
+  icpFilename: text("icp_filename"),
+  icpText: text("icp_text"),
+  companyPrompt: text("company_prompt"),
+  titlePrompt: text("title_prompt"),
+  promptModel: text("prompt_model"),
+  promptRevision: integer("prompt_revision").notNull().default(0),
 });
 
 export const importErrors = pgTable("import_errors", {
@@ -20,8 +26,22 @@ export const importErrors = pgTable("import_errors", {
 
 export const fitResult = pgEnum("fit_result", ["fit", "no_fit", "error"]);
 
+export const processingRuns = pgTable("processing_runs", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  campaignId: uuid("campaign_id").notNull().unique().references(() => campaigns.id),
+  status: text("status").notNull().default("queued"),
+  stage: text("stage").notNull().default("company_fit"),
+  companyPrompt: text("company_prompt").notNull(),
+  companyHash: text("company_hash").notNull(),
+  titlePrompt: text("title_prompt").notNull(),
+  titleHash: text("title_hash").notNull(),
+  model: text("model").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const leads = pgTable("leads", {
   id: uuid("id").defaultRandom().primaryKey(),
+  runId: uuid("run_id").references(() => processingRuns.id),
   campaignId: uuid("campaign_id").notNull().references(() => campaigns.id),
   sourceRecord: integer("source_record").notNull(),
   raw: jsonb("raw").$type<Record<string, string>>().notNull(),
