@@ -148,7 +148,7 @@ it("sends the ICP as data, surfaces quota waits and validates the provider envel
   expect(await generatePromptPair(client, segment)).toEqual(pair);
   expect(request).toHaveBeenCalledTimes(1);
   const sent = JSON.parse(String(request.mock.calls[0][1]?.body));
-  expect(sent).toMatchObject({ model: client.model, temperature: 0, response_format: {
+  expect(sent).toMatchObject({ model: client.model, temperature: 0, max_completion_tokens: 4096, response_format: {
     type: "json_schema", json_schema: { strict: true, schema: { required: ["companyPrompt", "titlePrompt"], additionalProperties: false } },
   } });
   expect(sent.messages[1]).toEqual({ role: "user", content: segment });

@@ -47,7 +47,8 @@ export function createChatClient(model = process.env.LLM_MODEL?.trim() || "opena
   return {
     model,
     async complete(system, input, output) {
-      const maxTokens = output.name === "company_fit" ? 1536 : 2048;
+      // Prompt drafting needs room for two full prompts plus the model's reasoning tokens.
+      const maxTokens = output.name === "icp_prompts" ? 4096 : output.name === "company_fit" ? 1536 : 2048;
       const contract = output.name === "title_fit"
         ? "\nEvaluate each titles[] item independently using the criteria above. A matching role or equivalent wording gets fit, a nonmatching role gets no_fit. Return one decision per numeric id. Keep the id and its decision together."
         : output.name === "company_fit"
