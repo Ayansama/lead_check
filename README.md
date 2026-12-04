@@ -78,7 +78,7 @@ Each provider handles one request at a time. A 429 stores the account cooldown i
 
 Each lease lasts 60 seconds and renews every 15 seconds while scoring. Lead outcomes and run counters commit together after the database checks ownership and expiry. Restarting resumes pending keys. A crash after a provider reply and before its database commit can repeat that call. Attempt counts include dispatched retries and deferred batches that reached a fenced commit. Distinct evaluation counts advance when a decision or terminal error is recorded.
 
-Run `npx vitest run src/tests/prompts.test.ts` for isolated PDF, database, provider and API tests. Run `npm run smoke:llm` for a live Groq check with a synthetic ICP. The command checks that both prompts include the segment and that the title prompt includes its decision-maker.
+Run `npx vitest run src/tests/prompts.test.ts` for isolated PDF, database, provider and API tests. After applying migrations, run `npm run smoke:llm` for a live Groq check with a synthetic ICP. It generates prompts, then checks four company decisions and five title decisions, including a matching company with unknown optional signals, explicit exclusions, seller/customer separation, and primary and secondary buyers. Generation instructions preserve core criteria, optional positive signals, negative signals and explicit disqualifiers, and leave the output schema to the batch evaluator. Review generated drafts before starting a run. Existing frozen runs retain their original prompts.
 
 ### Qualification and export
 
