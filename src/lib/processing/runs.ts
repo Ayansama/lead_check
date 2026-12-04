@@ -77,7 +77,7 @@ export async function generateDrafts(id: string) {
     return { text: campaign.icpText, revision: campaign.promptRevision };
   });
   // The provider call holds no database lock. A newer ICP or edit wins.
-  const client = createChatClient();
+  const client = createChatClient(process.env.PROMPT_LLM_MODEL?.trim() || "openai/gpt-oss-120b");
   const pair = await generatePromptPair(client, source.text);
   return withEditableCampaign(id, async (tx, campaign) => {
     if (campaign.promptRevision !== source.revision) throw new CampaignError("The ICP or prompts changed during generation. Reload and retry.", 409);
@@ -106,9 +106,9 @@ export async function startRun(id: string) {
     if (campaign.importStatus !== "preprocessed" || !companyPrompt || !titlePrompt || !promptModel) {
       throw new CampaignError("Finish preprocessing and generate both prompts before starting.", 409);
     }
-    createChatClient(); // Check server credentials before queuing the first run.
+    const scoringModel = createChatClient().model; // Check server credentials before queuing the first run.
     const [run] = await tx.insert(processingRuns).values({
-      campaignId: id, companyPrompt, titlePrompt, model: promptModel, fallbackModel: configuredFallback(),
+      campaignId: id, companyPrompt, titlePrompt, model: scoringModel, fallbackModel: configuredFallback(),
       companyHash: sha256(companyPrompt), titleHash: sha256(titlePrompt),
     }).returning(runFields);
     await tx.update(leads).set({ runId: run.id }).where(and(eq(leads.campaignId, id), isNull(leads.dropReason)));

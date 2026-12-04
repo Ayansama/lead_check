@@ -10,7 +10,7 @@ import * as prompts from "../app/api/campaigns/[id]/prompts/route";
 import { POST as start } from "../app/api/campaigns/[id]/runs/route";
 import { campaigns, leads } from "../lib/db/schema";
 import * as provider from "../lib/llm/client";
-import { generatePromptPair } from "../lib/llm/prompts";
+import { generatePromptPair, generatedPromptIssue } from "../lib/llm/prompts";
 import { maxPdfBytes } from "../lib/pdf/extract";
 
 const pg = new PGlite();
@@ -55,6 +55,42 @@ const upload = (body: string, type: string) => new Request("http://localhost", {
 const edit = (data: unknown) => new Request("http://localhost", { method: "PATCH", body: JSON.stringify(data) });
 const mockClient = (complete = vi.fn<provider.ChatClient["complete"]>().mockResolvedValue(JSON.stringify(pair))) =>
   vi.spyOn(provider, "createChatClient").mockReturnValue({ model, complete });
+
+it("rejects generated response schemas and repeated instructions", () => {
+  expect(generatedPromptIssue(pair)).toBeNull();
+  expect(generatedPromptIssue({ ...pair, titlePrompt: 'Match VP Sales.\nResponse schema: {"fit": boolean}' }))
+    .toMatch(/output schema/);
+  expect(generatedPromptIssue({ ...pair, companyPrompt: "Target segment: Cloud\nDo not mention the headcount.\nDo not mention the headcount." }))
+    .toMatch(/repeated instructions/);
+});
+
+it("accepts references to the application schema without accepting embedded schemas", async () => {
+  const valid = {
+    companyPrompt: "Target segment: Cloud Infrastructure & DevOps\nEvaluate the company as fit or no_fit using the supplied criteria and application response schema.",
+    titlePrompt: "Target segment: Cloud Infrastructure & DevOps\nMatch any primary or secondary buyer role. Follow the application's output format.",
+  };
+  const client = { model, complete: vi.fn().mockResolvedValue(JSON.stringify(valid)) };
+  expect(await generatePromptPair(client, segment)).toEqual(valid);
+  for (const embedded of ['{"fit": boolean, "reason": string}', '{"results": [{"classification": "fit"}]}', '{classification: "fit"}']) {
+    client.complete.mockResolvedValueOnce(JSON.stringify({ ...valid, companyPrompt: valid.companyPrompt + "\n" + embedded }));
+    await expect(generatePromptPair(client, segment)).rejects.toMatchObject({ status: 502 });
+  }
+});
+
+it("uses a separate drafting model and records the scoring model on the run", async () => {
+  vi.stubEnv("PROMPT_LLM_MODEL", "openai/gpt-oss-120b");
+  vi.stubEnv("LLM_MODEL", "openai/gpt-oss-20b");
+  const factory = vi.spyOn(provider, "createChatClient").mockImplementation((requested) => ({
+    model: requested || "openai/gpt-oss-20b",
+    complete: vi.fn().mockResolvedValue(JSON.stringify(pair)),
+  }));
+  const { ctx } = await campaign();
+  await uploadIcp(upload(pdf(segment), "application/pdf"), ctx);
+  await uploadCsv(upload(csv, "text/csv"), ctx);
+  expect((await (await prompts.POST(req(), ctx)).json()).model).toBe("openai/gpt-oss-120b");
+  expect((await (await start(req(), ctx)).json()).model).toBe("openai/gpt-oss-20b");
+  expect(factory).toHaveBeenCalledWith("openai/gpt-oss-120b");
+});
 
 it("uploads before CSV, edits exact text, and freezes one run across repeated starts", async () => {
   const { id, ctx } = await campaign();

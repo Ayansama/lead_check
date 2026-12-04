@@ -146,7 +146,7 @@ export function Prompts({
           )}
         </>
       )}
-      {error && <Notice>{error} Check the input or provider configuration and retry.</Notice>}
+      {error && <Notice>{error}</Notice>}
       <p role="status" className="muted">
         {busy ? busy + "…" : feedback}
       </p>

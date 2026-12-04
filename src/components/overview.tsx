@@ -1,5 +1,5 @@
 import type { CampaignProgress } from "@/lib/db/metrics";
-import { Check } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { Metric, label } from "./common";
 import { Progress } from "./ui/progress";
 
@@ -111,8 +111,15 @@ export function Overview({ data }: { data: CampaignProgress }) {
         <Metric name="Title fit" value={terminal || current >= 3 ? c.titleFit : "Not started"} />
         <Metric name="Qualified leads" value={terminal ? c.qualified : "Pending"} accent={terminal} />
       </div>
-      <details className="panel" open={terminal}>
-        <summary className="section-head cursor-pointer font-semibold">Processing breakdown</summary>
+      <details className="panel group/breakdown" open={terminal}>
+        <summary className="section-head cursor-pointer list-none font-semibold hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+          <span>Processing breakdown</span>
+          <span className="ml-auto inline-flex shrink-0 items-center gap-2 text-sm font-medium text-primary">
+            <span className="group-open/breakdown:hidden">Show details</span>
+            <span className="hidden group-open/breakdown:inline">Hide details</span>
+            <ChevronDown size={18} aria-hidden="true" className="group-open/breakdown:rotate-180" />
+          </span>
+        </summary>
         <div className="grid border-t sm:grid-cols-2 xl:grid-cols-3">
           {breakdown.map(([title, rows]) => (
             <section key={title} className="p-5">

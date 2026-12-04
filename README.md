@@ -21,7 +21,8 @@ The [public repository](https://github.com/Ayansama/lead_check) tracks the Railw
 - `DATABASE_URL`: Neon pooled PostgreSQL connection string for application requests.
 - `DATABASE_URL_UNPOOLED`: Neon direct PostgreSQL connection string for migrations. Falls back to `DATABASE_URL` if omitted.
 - `LLM_API_KEY` is the server-side Groq API key for prompt generation, company scoring and title scoring.
-- `LLM_MODEL` selects the Groq chat model. It defaults to `openai/gpt-oss-20b` and must support strict JSON Schema output and temperature zero.
+- `LLM_MODEL` selects the Groq scoring model. It defaults to `openai/gpt-oss-20b` and must support strict JSON Schema output and temperature zero.
+- `PROMPT_LLM_MODEL` selects the Groq model for drafting company and title prompts. It defaults to `openai/gpt-oss-120b`. Generated drafts are checked for repeated instructions and embedded response schemas before saving; the draft records its generation model, while the processing run records its scoring model.
 - `GROQ_RPM` and `GROQ_TPM` default to 30 and 8000. Set them to the limits on your Groq account. The shared limiter targets 80% of each and reconciles estimated tokens against reported usage.
 - For optional Workers AI scoring, set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` on the server. After migration, run `npm run smoke:cloudflare` against synthetic company and title fixtures. Check the current free allocation in the Workers AI dashboard. Set `CLOUDFLARE_FALLBACK_ENABLED=true` for new runs after the smoke check passes. The fallback model is `@cf/zai-org/glm-4.7-flash`. The token and account ID stay server-side.
 

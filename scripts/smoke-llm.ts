@@ -7,7 +7,8 @@ import { readDecisions, titleOutput } from "../src/lib/processing/title-fit";
 
 try {
   const client = createChatClient();
-  const pair = await generatePromptPair(client, [
+  const drafting = createChatClient(process.env.PROMPT_LLM_MODEL?.trim() || "openai/gpt-oss-120b");
+  const pair = await generatePromptPair(drafting, [
     "Seller: Example Lead Automation. Solution: AI-driven sales development software.",
     "Target segment: Market Research & Consulting Firms.",
     "Description: Firms offering market insights and market research consulting services.",
@@ -38,7 +39,7 @@ try {
     .map((title, id) => ({ id, title, segment: "Market Research & Consulting Firms" }));
   const reply = await client.complete(pair.titlePrompt, JSON.stringify({ titles }), titleOutput);
   assert.deepEqual(readDecisions(reply, titles.length), ["fit", "fit", "fit", "fit", "no_fit"]);
-  console.log(`Verified generated prompts with four company and five title decisions using ${client.model}.`);
+  console.log(`Verified prompts drafted by ${drafting.model} with four company and five title decisions using ${client.model}.`);
 } catch (error) {
   console.error(error instanceof Error ? error.message : "LLM smoke check failed.");
   process.exitCode = 1;
