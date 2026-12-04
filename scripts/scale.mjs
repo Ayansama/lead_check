@@ -27,6 +27,9 @@ await withCluster(async (databaseUrl) => {
     rateLimits = 0,
     concurrency = 0,
     peakKiB = 0,
+    inputTokens = 0,
+    outputTokens = 0,
+    providerRequests = 0,
     checkpoint = false;
   let server;
   async function api(path, init) {
@@ -68,6 +71,11 @@ await withCluster(async (databaseUrl) => {
     );
     server.on("message", (m) => {
       if (m.type === "memory") peakKiB = Math.max(peakKiB, m.kib);
+      if (m.type === "tokens") {
+        inputTokens += m.inputTokens;
+        outputTokens += m.outputTokens;
+        providerRequests++;
+      }
       if (m.type === "checkpoint") checkpoint = true;
       if (m.type === "throttled") rateLimits++;
       if (m.type === "company") {
@@ -183,6 +191,7 @@ await withCluster(async (databaseUrl) => {
     assert.equal(batches.length, Math.ceil(titles.size / 40));
     assert.ok(batches.every((n) => n <= 40));
     assert.equal(result.run.titleAttempts, batches.length);
+    assert.equal(providerRequests, 1 + result.run.companyAttempts + result.run.titleAttempts);
     const page = await (await api(path + "/leads?status=qualified&pageSize=5&page=2")).json();
     assert.equal(page.total, result.counts.qualified);
     assert.deepEqual(
@@ -222,6 +231,11 @@ await withCluster(async (databaseUrl) => {
           peakAppMiB: peakKiB / 1024,
           peakDriverMiB: process.resourceUsage().maxRSS / 1024,
           companyCalls: calls,
+          uniqueCompanies: keys.size,
+          providerRequests,
+          approximateInputTokens: inputTokens,
+          approximateOutputTokens: outputTokens,
+          approximateTotalTokens: inputTokens + outputTokens,
           maxConcurrentCompanies: concurrency,
           distinctTitles: titles.size,
           titleBatches: batches,

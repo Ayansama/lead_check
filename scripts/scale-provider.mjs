@@ -12,6 +12,7 @@ globalThis.fetch = async (input, init) => {
   const url = typeof input === "string" ? input : (input.url ?? input.href);
   if (url !== "https://api.groq.com/openai/v1/chat/completions") return originalFetch(input, init);
   const body = JSON.parse(init.body);
+  const inputTokens = Math.ceil(Buffer.byteLength(init.body, "utf8") / 3);
   const schema = body.response_format.json_schema.name;
   let result;
   if (schema === "icp_prompts") {
@@ -21,6 +22,7 @@ globalThis.fetch = async (input, init) => {
     if (schema === "company_fit") {
       if (!throttled && process.env.SCALE_INTERRUPT === "0") {
         throttled = true;
+        process.send({ type: "tokens", inputTokens, outputTokens: 0 });
         process.send({ type: "throttled" });
         return new Response(null, { status: 429, headers: { "Retry-After": "2" } });
       }
@@ -43,7 +45,9 @@ globalThis.fetch = async (input, init) => {
       };
     } else throw Error("Unexpected provider schema " + schema);
   }
-  return Response.json({
+  const response = {
     choices: [{ finish_reason: "stop", message: { content: JSON.stringify(result) } }],
-  });
+  };
+  process.send({ type: "tokens", inputTokens, outputTokens: Math.ceil(Buffer.byteLength(JSON.stringify(response), "utf8") / 3) });
+  return Response.json(response);
 };

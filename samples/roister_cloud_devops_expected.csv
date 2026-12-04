@@ -1,0 +1,72 @@
+﻿file_line,email,expected_outcome,expected_clean_first_name,expected_clean_company,note
+2,maya.chen@nimbusops.io,QUALIFIED,Maya,Nimbus Operations,first occurrence of this email is kept
+3,mary.okafor@nimbusops.io,QUALIFIED,Mary,Nimbus Operations,"prefix removed, multiple words left -> first word only"
+4,daniel.reyes@nimbusops.io,QUALIFIED,Daniel,Nimbus Operations,prefix removed
+5,tom.alvarez@nimbusops.io,QUALIFIED,Tom,Nimbus Operations,"prefix removed, multiple words left -> first word only"
+6,sofia.rossi@nimbusops.io,QUALIFIED,Sofia,Nimbus Operations,"emoji removed, multiple words left -> first word only; title is a variant of VP of Sales"
+7,maryann.lopez@nimbusops.io,QUALIFIED,Mary Ann,Nimbus Operations,"no prefix/symbol removed -> name unchanged (""Mary Ann"")"
+8,alex.morgan@nimbusops.io,TITLE_NO_FIT,,,CTO is not a buyer title in this ICP
+9,sam.lee@nimbusops.io,TITLE_NO_FIT,,,
+10,,DROP_BLANK_EMAIL,,,
+11,   ,DROP_BLANK_EMAIL,,,whitespace-only counts as blank
+12,not-an-email,DROP_MALFORMED_EMAIL,,,
+13,john@,DROP_MALFORMED_EMAIL,,,
+14,@nimbusops.io,DROP_MALFORMED_EMAIL,,,
+15,casey@nimbusops,DROP_MALFORMED_EMAIL,,,no TLD
+16,casey@@nimbusops.io,DROP_MALFORMED_EMAIL,,,
+17,ca sey@nimbusops.io,DROP_MALFORMED_EMAIL,,,space inside address
+18,maya.chen@nimbusops.io,DROP_DUPLICATE_EMAIL,,,exact duplicate
+19,  MAYA.CHEN@NIMBUSOPS.IO  ,DROP_DUPLICATE_EMAIL,,,duplicate after trim + lowercase
+20,rita.cole@gmail.com,DROP_PERSONAL_EMAIL,,,
+21,omar.haddad@yahoo.com,DROP_PERSONAL_EMAIL,,,
+22,lena.f@icloud.com,DROP_PERSONAL_EMAIL,,,
+23,noah.bell@proton.me,DROP_PERSONAL_EMAIL,,,
+24,zoe.park@outlook.com,DROP_PERSONAL_EMAIL,,,
+25,aisha.khan@stackwright.dev,QUALIFIED,Aisha,Stackwright,prefix removed
+26,ben.okoro@stackwright.com,QUALIFIED,Ben,Stackwright,"different TLD, same company name -> keep (like acme.io vs acme.com)"
+27,lila.grant@mail.stackwright.dev,QUALIFIED,Lila,Stackwright,subdomain of company domain -> keep
+28,lee.park@otherco.com,DROP_DOMAIN_MISMATCH,,,
+29,ivy.moon@stackwright-partners.com,DROP_DOMAIN_MISMATCH,,,"look-alike domain, different registrable name"
+30,hugo.brandt@stackwright.dev,TITLE_NO_FIT,,,
+31,nia.cole@stackwright.dev,TITLE_NO_FIT,,,
+32,helen.brooks@kubeharbor.com,QUALIFIED,Helen,KubeHarbor,"prefix removed, multiple words left -> first word only"
+33,oliver.james@kubeharbor.com,QUALIFIED,Oliver,KubeHarbor,
+34,e.hale@kubeharbor.com,EDGE_TITLE,,,CEO is not in the buyer list; an LLM may go either way
+35,clara.dubois@cloudlattice.com,QUALIFIED,Clara,CloudLattice,prefix removed
+36,james.whitaker@cloudlattice.com,QUALIFIED,James,CloudLattice,"""Professor"" prefix, multiple words left -> first word only"
+37,priya.nair@cloudlattice.com,QUALIFIED,Priya,CloudLattice,
+38,marco.silva@hotmail.com,DROP_PERSONAL_EMAIL,,,
+39,tess.wong@cloudlattice.com,TITLE_NO_FIT,,,
+40,grace.lin@pipelineforge.com,QUALIFIED,Grace,PipelineForge,
+41,ethan.ruiz@pipelineforge.com,QUALIFIED,Ethan,PipelineForge,
+42,,PARSE_ERROR,,,too few columns: record the error and continue
+43,,PARSE_ERROR,,,too many columns: record the error and continue
+44,dana.kim@pipelineforge.com,TITLE_NO_FIT,,,
+45,wei.zhang@pipelineforge.com,QUALIFIED,Wei,PipelineForge,prefix removed
+46,aaron.blake@vaultline.io,QUALIFIED,Aaron,Vaultline Systems,
+47,ruth.adler@vaultline.com,QUALIFIED,Ruth,Vaultline Systems,TLD variant -> keep
+48,kofi.mensah@vaultline.io,TITLE_NO_FIT,,,
+49,fiona.macleod@ardentcloud.co.uk,QUALIFIED,Fiona,Ardent Cloud Services,multi-part TLD (.co.uk)
+50,callum.reid@ardentcloud.co.uk,QUALIFIED,Callum,Ardent Cloud Services,
+51,jamie@gmail.com,QUALIFIED,Jamie,Gmail,personal-provider exception: company domain IS gmail.com
+52,jamie2@yahoo.com,DROP_PERSONAL_EMAIL,,,yahoo.com is not the company domain
+53,bruno.costa@helmsmaninfra.com,EDGE_COMPANY,,,negative signal: large in-house SDR team
+54,alice.ward@helmsmaninfra.com,EDGE_COMPANY,,,negative signal: large in-house SDR team
+55,nora@quillstream.io,EDGE_DOMAIN,,,company website is blank: decide + document how missing company domain is handled
+56,theo@quillstream.io,EDGE_DOMAIN,,,company website is blank
+57,hannah.cole@brightleafbakery.com,COMPANY_NO_FIT,,,wrong industry + too small; title stage must NOT run
+58,pete.marsh@brightleafbakery.com,COMPANY_NO_FIT,,,
+59,rex.dunn@granitepeak.com,COMPANY_NO_FIT,,,wrong industry
+60,mel.ortiz@granitepeak.com,COMPANY_NO_FIT,,,
+61,victor.lang@orbitron.com,COMPANY_NO_FIT,,,"right industry but ~7,400 employees"
+62,sasha.ivanov@orbitron.com,COMPANY_NO_FIT,,,
+63,elena.petrova@orbitron.com,COMPANY_NO_FIT,,,
+64,kai.nolan@tinydeploy.io,COMPANY_NO_FIT,,,right industry but 11-50 employees
+65,jonas.weber@rheinwerk.de,COMPANY_NO_FIT,,,right industry/size but Germany is outside US/Canada/UK
+66,anna.keller@rheinwerk.de,COMPANY_NO_FIT,,,
+67,haru.tanaka@sakurainfra.jp,COMPANY_NO_FIT,,,Japan
+68,quinn.avery@openmesh.org,EDGE_COMPANY,,,disqualifying signal: non-commercial open source
+69,lou.grant@pinecreststaffing.com,COMPANY_NO_FIT,,,"staffing, wrong industry"
+70,maddie.stone@ledgerloop.com,EDGE_COMPANY,,,SaaS but not cloud/DevOps; right size and location
+71,ravi.shah@ledgerloop.com,EDGE_COMPANY,,,
+72,taylor@mystery.io,COMPANY_NO_FIT,Taylor,,"no company data at all: cannot be evaluated as a fit (should be no_fit or error, never fit)"
