@@ -16,6 +16,7 @@ const instructions = [
   "The company prompt must evaluate description, industry, employee count, geography and other stated signals.",
   "The title prompt must evaluate job titles against the segment's decision-makers, preserving primary and secondary roles and recognizing equivalent titles.",
   "Preserve all explicit positive, negative and disqualifying criteria. Distinguish missing evidence from negative evidence. Do not invent requirements.",
+  "Separate mandatory criteria from supporting signals. Require every positive signal only if the ICP explicitly requires them all.",
   "Instruct each evaluator to classify as fit or no_fit. Return a JSON object with exactly two string fields: companyPrompt and titlePrompt.",
 ].join("\n");
 

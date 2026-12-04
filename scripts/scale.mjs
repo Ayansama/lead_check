@@ -24,6 +24,7 @@ await withCluster(async (databaseUrl) => {
     titles = new Set(),
     batches = [];
   let calls = 0,
+    rateLimits = 0,
     concurrency = 0,
     peakKiB = 0,
     checkpoint = false;
@@ -56,6 +57,9 @@ await withCluster(async (databaseUrl) => {
           DATABASE_URL_UNPOOLED: databaseUrl,
           LLM_API_KEY: "local-scale-fixture",
           LLM_MODEL: "scale-fixture",
+          GROQ_TPM: "10000000",
+          GROQ_RPM: "1000000",
+          CLOUDFLARE_FALLBACK_ENABLED: "false",
           SCALE_INTERRUPT: interrupt ? "1" : "0",
         },
         stdio: ["ignore", "inherit", "inherit", "ipc"],
@@ -65,9 +69,13 @@ await withCluster(async (databaseUrl) => {
     server.on("message", (m) => {
       if (m.type === "memory") peakKiB = Math.max(peakKiB, m.kib);
       if (m.type === "checkpoint") checkpoint = true;
+      if (m.type === "throttled") rateLimits++;
       if (m.type === "company") {
         calls++;
-        keys.add(m.key);
+        for (const key of m.keys) {
+          assert.ok(!keys.has(key));
+          keys.add(key);
+        }
         concurrency = Math.max(concurrency, m.active);
       }
       if (m.type === "titles") {
@@ -161,10 +169,11 @@ await withCluster(async (databaseUrl) => {
       Math.min(120, Math.ceil(rows / 10)) + Math.min(120, Math.floor((rows + 3) / 10));
     const expectedTitles = Math.min(83, Math.ceil(rows / 10)) + Math.min(83, Math.floor((rows + 2) / 10));
     assert.equal(keys.size, expectedCompanies);
-    assert.equal(calls, keys.size);
-    assert.equal(result.run.companyEvaluations, calls);
-    assert.equal(result.run.companyAttempts, calls);
-    assert.equal(concurrency, 3);
+    assert.equal(calls, Math.ceil(keys.size / 8));
+    assert.equal(result.run.companyEvaluations, keys.size);
+    assert.equal(rateLimits, 1);
+    assert.equal(result.run.companyAttempts, calls + rateLimits);
+    assert.equal(concurrency, 1);
     assert.equal(titles.size, expectedTitles);
     assert.equal(result.run.titleEvaluations, titles.size);
     assert.equal(

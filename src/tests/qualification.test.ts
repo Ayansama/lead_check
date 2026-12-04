@@ -70,8 +70,9 @@ it("imports 9 source records and exports the one qualified lead with original he
   expect((await download(req(),ctx(id))).status).toBe(409);
   const company = (await worker.claimRun(["company_fit"]))!;
   const classify = factory(async (_, input) => {
-    const { key, company } = JSON.parse(input);
-    return JSON.stringify({ key, fit: company.website === "builder.com" ? "no_fit" : "fit" });
+    const { companies } = JSON.parse(input);
+    return JSON.stringify({ decisions: companies.map(({ key, company }: {key: string; company: {website: string}}) =>
+      ({ key, fit: company.website === "builder.com" ? "no_fit" : "fit" })) });
   });
   while (await companies.processCompanyChunk(company,classify)) { /* drain */ }
   const lease = (await worker.claimRun(["title_fit"]))!;
@@ -83,7 +84,7 @@ it("imports 9 source records and exports the one qualified lead with original he
   expect(rows.filter(r => r.titleFit === "fit")).toHaveLength(3);
   expect(rows.map(r => r.qualified)).toEqual([true,false,false,false,false,false,false,false]);
   expect(await campaignProgress(id)).toMatchObject({
-    status: "completed", run: { companyEvaluations: 2, companyAttempts: 2, titleEvaluations: 2, titleAttempts: 1 },
+    status: "completed", run: { companyEvaluations: 2, companyAttempts: 1, titleEvaluations: 2, titleAttempts: 1 },
     counts: { sourceRecords: 9, imported: 8, importErrors: 1, blankEmail: 1, malformedEmail: 1, duplicateEmail: 1,
       survivors: 5, companyFit: 4, companyNoFit: 1, companyError: 0, titleFit: 3, titleNoFit: 1, titleError: 0,
       personalEmail: 1, domainMismatch: 1, unverifiedDomain: 0, postPass: 1, qualified: 1, finalized: 8 },
@@ -129,6 +130,27 @@ it("records missing titles and exhausted invalid decisions as errors and exports
   expect(rows.every(r=>r.titleFit==="error" && r.qualified===false && r.titleError)).toBe(true);
   expect((await db.select().from(runs).where(eq(runs.id,run.id)))[0].status).toBe("completed_with_errors");
   expect(await (await download(req(),ctx(run.campaignId))).text()).toBe(csvRecord(headers));
+});
+
+it("defers title scoring and records the fallback model on successful recovery", async () => {
+  const { QuotaWait } = await import("../lib/llm/quota");
+  const run = await campaignWithRun("title_fit");
+  await db.update(runs).set({ fallbackModel: "backup" }).where(eq(runs.id, run.id));
+  await db.insert(leads).values({ campaignId: run.campaignId, runId: run.id, sourceRecord: 1, raw: {Title:"CTO"}, companyFit:"fit" });
+  const lease = (await worker.claimRun(["title_fit"]))!;
+  const short = new QuotaWait("groq", new Date(Date.now()+60000), true);
+  const paused = factory(async () => { throw short; });
+  while (await titles.processTitleChunk(lease, paused)) { /* prepare keys, then defer */ }
+  expect(await worker.claimRun(["title_fit"])).toBeNull();
+  expect((await db.select().from(leads).where(eq(leads.runId, run.id)))[0]).toMatchObject({titleFit:null,dropReason:null});
+  await db.update(runs).set({retryAt:new Date(0)}).where(eq(runs.id,run.id));
+  const next = (await worker.claimRun(["title_fit"]))!;
+  while (await titles.processTitleChunk(next, (model, provider) => ({
+    model: model!, complete: provider === "cloudflare" ? titleReply : async () => { throw new QuotaWait("groq",new Date(Date.now()+180000)); },
+  }))) { /* drain */ }
+  expect((await db.select().from(leads).where(eq(leads.runId,run.id)))[0]).toMatchObject({titleFit:"fit",titleDecisionModel:"cloudflare/backup"});
+  expect((await db.select().from(runs).where(eq(runs.id,run.id)))[0]).toMatchObject({titleAttempts:2,titleEvaluations:1});
+  await finish();
 });
 
 it("normalizes title and segment independently and quotes CSV fields", () => {

@@ -1,30 +1,24 @@
 import { z } from "zod";
-import { CampaignError } from "../db/campaign-lock";
-import { RetryableLlmError, withLlmRetries, type ChatClient } from "./client";
+import { RetryableLlmError, type ChatClient } from "./client";
+import { estimateTokens, groqTokenBudget } from "./quota";
 
+export type CompanyInput = { key: string; company: Record<string, string> };
 const decision = z.strictObject({ key: z.string(), fit: z.enum(["fit", "no_fit"]) });
-const output = { name: "company_fit", schema: z.toJSONSchema(decision, { target: "openapi-3.0" }) };
-export type CompanyDecision = { fit: "fit" | "no_fit" | "error"; attempts: number; error: string | null };
+const batch = z.strictObject({ decisions: z.array(decision) });
+const output = { name: "company_fit", schema: z.toJSONSchema(batch, { target: "openapi-3.0" }) };
+export const companyBatchFits = (prompt: string, rows: CompanyInput[]) =>
+  estimateTokens(prompt + JSON.stringify({ companies: rows }) + JSON.stringify(output)) + 1696 <= groqTokenBudget();
 
-export async function classifyCompany(getClient: () => ChatClient, prompt: string, key: string,
-  profile: Record<string, string>): Promise<CompanyDecision> {
-  let attempts = 0;
+export class InvalidCompanyBatch extends RetryableLlmError {}
+export async function classifyCompanies(client: ChatClient, prompt: string, companies: CompanyInput[]) {
+  // Short batch-local keys save the model from reproducing 64-character database hashes.
+  const items = companies.map(({ company }, i) => ({ key: String(i + 1), company }));
+  const text = await client.complete(prompt, JSON.stringify({ companies: items }), output);
   try {
-    const client = getClient();
-    const fit = await withLlmRetries(async () => {
-      attempts++;
-      const response = await client.complete(prompt, JSON.stringify({ key, company: profile }), output);
-      try {
-        const result = decision.parse(JSON.parse(response));
-        if (result.key !== key) throw new Error();
-        return result.fit;
-      } catch {
-        throw new RetryableLlmError("Invalid company classification or mismatched company key.");
-      }
-    }, { background: true });
-    return { fit, attempts, error: null };
-  } catch (error) {
-    if (!(error instanceof CampaignError)) throw error;
-    return { fit: "error", attempts, error: error.message };
-  }
+    const { decisions } = batch.parse(JSON.parse(text));
+    const fits = new Map(decisions.map(d => [d.key, d.fit]));
+    if (decisions.length === items.length && items.every(c => fits.has(c.key)))
+      return new Map(companies.map((c, i) => [c.key, fits.get(items[i].key)!]));
+  } catch { /* Retry malformed structured output. */ }
+  throw new InvalidCompanyBatch("Invalid company batch. Expected one decision per requested key.");
 }

@@ -25,6 +25,11 @@ export const importErrors = pgTable("import_errors", {
 }, t => [primaryKey({ columns: [t.campaignId, t.sourceRecord] })]);
 
 export const fitResult = pgEnum("fit_result", ["fit", "no_fit", "error"]);
+export const providerQuotas = pgTable("provider_quotas", {
+  provider: text("provider").primaryKey(),
+  retryAt: timestamp("retry_at", { withTimezone: true }),
+  streak: integer("streak").default(0).notNull(),
+});
 
 export const processingRuns = pgTable("processing_runs", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -36,6 +41,9 @@ export const processingRuns = pgTable("processing_runs", {
   titlePrompt: text("title_prompt").notNull(),
   titleHash: text("title_hash").notNull(),
   model: text("model").notNull(),
+  fallbackModel: text("fallback_model"),
+  retryAt: timestamp("retry_at", { withTimezone: true }),
+  waitingProvider: text("waiting_provider"),
   leaseToken: uuid("lease_token"),
   leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
   companyEvaluations: integer("company_evaluations").default(0).notNull(),
@@ -58,6 +66,8 @@ export const leads = pgTable("leads", {
   companyKey: text("company_key"),
   companyEvidenceCount: integer("company_evidence_count"),
   companyError: text("company_error"),
+  companyDecisionModel: text("company_decision_model"),
+  titleDecisionModel: text("title_decision_model"),
   companyAttempts: integer("company_attempts"),
   titleKey: text("title_key"),
   titleError: text("title_error"),

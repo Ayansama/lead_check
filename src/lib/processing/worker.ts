@@ -17,14 +17,14 @@ const handlers: Record<string, (lease: RunLease) => Promise<boolean>> = {
 
 export async function claimRun(stages = Object.keys(handlers)): Promise<RunLease | null> {
   return db.transaction(async tx => {
-    const [run] = await tx.select().from(runs).where(and(activeCampaign, inArray(runs.stage, stages), or(
+    const [run] = await tx.select().from(runs).where(and(activeCampaign, sql`(${runs.retryAt} is null or ${runs.retryAt} <= clock_timestamp())`, inArray(runs.stage, stages), or(
       eq(runs.status, "queued"), and(eq(runs.status, "running"), sql`${runs.leaseExpiresAt} <= clock_timestamp()`),
     ))).orderBy(runs.createdAt, runs.id).limit(1).for("update", { skipLocked: true });
     if (!run) return null;
     const token = randomUUID();
-    await tx.update(runs).set({ status: "running", leaseToken: token, leaseExpiresAt: leaseDuration }).where(eq(runs.id, run.id));
+    await tx.update(runs).set({ status: "running", leaseToken: token, leaseExpiresAt: leaseDuration, retryAt: null, waitingProvider: null }).where(eq(runs.id, run.id));
     await tx.update(campaigns).set({ status: "running" }).where(eq(campaigns.id, run.campaignId));
-    return { id: run.id, campaignId: run.campaignId, token, stage: run.stage, companyPrompt: run.companyPrompt, titlePrompt: run.titlePrompt, model: run.model };
+    return { id: run.id, campaignId: run.campaignId, token, stage: run.stage, companyPrompt: run.companyPrompt, titlePrompt: run.titlePrompt, model: run.model, fallbackModel: run.fallbackModel };
   });
 }
 

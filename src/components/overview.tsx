@@ -99,6 +99,7 @@ export function Overview({ data }: { data: CampaignProgress }) {
               {done} of {total} leads
             </span>
           </div>
+          {run.retryAt && <p role="status">Waiting for {run.waitingProvider} quota. Next retry at {new Date(run.retryAt).toLocaleTimeString()}.</p>}
           <Progress aria-label={label(run.stage)} value={total ? (100 * done) / total : 0} />
         </section>
       )}

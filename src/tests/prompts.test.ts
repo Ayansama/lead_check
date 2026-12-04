@@ -137,15 +137,16 @@ it("rejects oversized, invalid and textless uploads", async () => {
   expect((await uploadIcp(upload("a".repeat(maxPdfBytes + 1), "application/pdf"), ctx)).status).toBe(413);
 });
 
-it("sends the ICP as data, retries a rate limit and validates the provider envelope", async () => {
+it("sends the ICP as data, surfaces quota waits and validates the provider envelope", async () => {
+  vi.stubEnv("GROQ_RPM", "1000000");
+  vi.stubEnv("GROQ_TPM", "10000000");
   vi.stubEnv("LLM_API_KEY", "test");
   const request = vi.fn<typeof fetch>()
-    .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "0" } }))
     .mockResolvedValueOnce(Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify(pair) } }] }));
   vi.stubGlobal("fetch", request);
   const client = provider.createChatClient();
   expect(await generatePromptPair(client, segment)).toEqual(pair);
-  expect(request).toHaveBeenCalledTimes(2);
+  expect(request).toHaveBeenCalledTimes(1);
   const sent = JSON.parse(String(request.mock.calls[0][1]?.body));
   expect(sent).toMatchObject({ model: client.model, temperature: 0, response_format: {
     type: "json_schema", json_schema: { strict: true, schema: { required: ["companyPrompt", "titlePrompt"], additionalProperties: false } },
@@ -154,5 +155,7 @@ it("sends the ICP as data, retries a rate limit and validates the provider envel
   request.mockResolvedValueOnce(Response.json({ choices: [] }));
   await expect(generatePromptPair(client, segment)).rejects.toMatchObject({ status: 502 });
   request.mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "60" } }));
-  await expect(generatePromptPair(client, segment)).rejects.toMatchObject({ status: 503 });
+  await expect(generatePromptPair(client, segment)).rejects.toMatchObject({ status: 429, retryAt: expect.any(Date) });
+  await expect(generatePromptPair(client, segment)).rejects.toMatchObject({ status: 429, dispatched: false });
+  expect(request).toHaveBeenCalledTimes(3);
 });

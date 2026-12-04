@@ -5,13 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "npm run db:migrate && next start",
     "lint": "eslint",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "test": "vitest run",
     "smoke:llm": "tsx scripts/smoke-llm.ts",
+    "smoke:cloudflare": "tsx scripts/smoke-cloudflare.ts",
     "scale": "node scripts/scale.mjs"
   },
   "dependencies": {

@@ -4,8 +4,9 @@ import { z } from "zod";
 import { CampaignError } from "../db/campaign-lock";
 import { db } from "../db/index";
 import { leads, processingRuns as runs } from "../db/schema";
-import { createChatClient, RetryableLlmError, withLlmRetries } from "../llm/client";
-import { queueStage, renewLease, type RunLease } from "./run-lease";
+import { createChatClient, RetryableLlmError, scoringClient, withLlmRetries } from "../llm/client";
+import { QuotaWait } from "../llm/quota";
+import { deferRun, queueStage, renewLease, type RunLease } from "./run-lease";
 
 const normalize = (value = "") => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 export function titleIdentity(raw: Record<string, string>) {
@@ -16,7 +17,7 @@ export function titleIdentity(raw: Record<string, string>) {
 }
 
 const response = z.strictObject({ decisions: z.array(z.strictObject({ id: z.number().int(), fit: z.enum(["fit", "no_fit"]) })) });
-const output = { name: "title_fit", schema: z.toJSONSchema(response, { target: "openapi-3.0" }) };
+export const titleOutput = { name: "title_fit", schema: z.toJSONSchema(response, { target: "openapi-3.0" }) };
 
 export function readDecisions(text: string, size: number) {
   try {
@@ -55,29 +56,30 @@ export async function processTitleChunk(lease: RunLease, makeClient = createChat
     const { title, segment } = titleIdentity(row.raw);
     return { id, title, segment };
   });
-  let attempts = 0;
+  const client = scoringClient(lease.model, lease.fallbackModel, makeClient);
+  let wait: QuotaWait | undefined;
   let error: string | null = null;
   let fits: ("fit" | "no_fit")[] = [];
   try {
-    const client = makeClient(lease.model);
     fits = await withLlmRetries(async () => {
-      attempts++;
-      const content = await client.complete(lease.titlePrompt, JSON.stringify({ titles: batch }), output);
+      const content = await client.complete(lease.titlePrompt, JSON.stringify({ titles: batch }), titleOutput);
       return readDecisions(content, batch.length);
     }, { background: true });
   } catch (cause) {
     if (!(cause instanceof CampaignError)) throw cause;
-    error = cause.message;
+    if (cause instanceof QuotaWait) wait = cause;
+    else error = cause.message;
   }
   return db.transaction(async tx => {
     if (!await renewLease(tx, lease)) return false;
+    await tx.update(runs).set({ titleAttempts: sql`${runs.titleAttempts} + ${client.attempts}` }).where(eq(runs.id, lease.id));
+    if (wait) { await deferRun(tx, lease, wait); return false; }
     const values = work.rows.map((r, i) => ({ key: r.key, fit: error ? "error" : fits[i] }));
     await tx.execute(sql`update ${leads} set title_fit=d.fit::fit_result, title_error=${error},
-      drop_reason=case d.fit when 'error' then 'title_error' when 'no_fit' then 'title_no_fit' end
+      title_decision_model=${error ? null : client.decisionModel}, drop_reason=case d.fit when 'error' then 'title_error' when 'no_fit' then 'title_no_fit' end
       from jsonb_to_recordset(${JSON.stringify(values)}::jsonb) as d(key text,fit text)
       where ${pending} and ${leads.titleKey}=d.key`);
-    await tx.update(runs).set({ titleEvaluations: sql`${runs.titleEvaluations} + ${batch.length}`,
-      titleAttempts: sql`${runs.titleAttempts} + ${attempts}` }).where(eq(runs.id, lease.id));
+    await tx.update(runs).set({ titleEvaluations: sql`${runs.titleEvaluations} + ${batch.length}` }).where(eq(runs.id, lease.id));
     return true;
   });
 }

@@ -1,17 +1,17 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import pLimit from "p-limit";
-import type { CampaignTransaction } from "../db/campaign-lock";
+import { CampaignError, type CampaignTransaction } from "../db/campaign-lock";
 import { db } from "../db/index";
 import { leads, processingRuns } from "../db/schema";
-import { queueStage, renewLease, type RunLease } from "./run-lease";
-import { classifyCompany, type CompanyDecision } from "../llm/classify";
-import { createChatClient } from "../llm/client";
+import { deferRun, queueStage, renewLease, type RunLease } from "./run-lease";
+import { classifyCompanies, companyBatchFits, InvalidCompanyBatch, type CompanyInput } from "../llm/classify";
+import { createChatClient, InvalidCompletion, scoringClient, withLlmRetries } from "../llm/client";
+import { QuotaWait } from "../llm/quota";
 import { companyIdentity, companyProfile } from "./company-profile";
 
 const runs = processingRuns;
 const pending = (id: string) => and(eq(leads.runId, id), isNull(leads.companyFit), isNull(leads.dropReason));
 
-type Result = CompanyDecision & { key: string };
+type Result = { key: string; fit: "fit" | "no_fit" | "error"; attempts: number; error: string | null; model: string | null };
 async function saveResults(tx: CampaignTransaction, lease: RunLease, results: Result[]) {
   const counts = { fit: 0, no_fit: 0, error: 0 };
   for (const result of results) {
@@ -19,15 +19,13 @@ async function saveResults(tx: CampaignTransaction, lease: RunLease, results: Re
     const [changed] = await tx.select({ n: sql<number>`count(*)::int` }).from(leads)
       .where(and(pending(lease.id), eq(leads.companyKey, result.key)));
     await tx.update(leads).set({
-      companyFit: result.fit, companyError: result.error, companyAttempts: result.attempts,
+      companyFit: result.fit, companyError: result.error, companyAttempts: result.attempts, companyDecisionModel: result.model,
       dropReason: result.fit === "fit" ? null : result.fit === "error" ? "company_error" : "company_no_fit",
     }).where(and(pending(lease.id), eq(leads.companyKey, result.key)));
     counts[result.fit] += changed.n;
   }
-  const attempts = results.reduce((sum, r) => sum + r.attempts, 0);
   await tx.update(runs).set({
     companyEvaluations: sql`${runs.companyEvaluations} + ${results.length}`,
-    companyAttempts: sql`${runs.companyAttempts} + ${attempts}`,
     companyFitLeads: sql`${runs.companyFitLeads} + ${counts.fit}`,
     companyNoFitLeads: sql`${runs.companyNoFitLeads} + ${counts.no_fit}`,
     companyErrorLeads: sql`${runs.companyErrorLeads} + ${counts.error}`,
@@ -59,16 +57,31 @@ export async function processCompanyChunk(lease: RunLease, makeClient = createCh
     return { kind: "score", rows } as const;
   });
   if (work.kind !== "score") return work.kind === "prepared";
-  const limit = pLimit(3);
-  const results = await Promise.all(work.rows.map(row => limit(async (): Promise<Result> => {
-    const key = row.key!;
-    const decision = await classifyCompany(() => makeClient(lease.model), lease.companyPrompt, key, companyProfile(row.raw));
-    return { key, ...decision };
-  })));
-  return db.transaction(async tx => {
-    // Fencing check and result writes share a transaction/row lock.
-    if (!await renewLease(tx, lease)) return false;
-    await saveResults(tx, lease, results);
-    return true;
-  });
+  async function score(rows: CompanyInput[]): Promise<boolean> {
+    const client = scoringClient(lease.model, lease.fallbackModel, makeClient);
+    let results: Result[] = [];
+    let split = false;
+    let wait: QuotaWait | undefined;
+    try {
+      if (!companyBatchFits(lease.companyPrompt, rows)) throw new InvalidCompanyBatch("Company input exceeds the configured token budget.");
+      const fits = await withLlmRetries(() => classifyCompanies(client, lease.companyPrompt, rows), { background: true });
+      results = rows.map(({ key }) => ({ key, fit: fits.get(key)!, model: client.decisionModel, error: null, attempts: client.attempts }));
+    } catch (e) {
+      if (e instanceof QuotaWait) wait = e;
+      else if ((e instanceof InvalidCompanyBatch || e instanceof InvalidCompletion) && rows.length > 1) split = true;
+      else if (e instanceof CampaignError) results = rows.map(({ key }) => ({ key, fit: "error", model: null, error: e.message, attempts: client.attempts }));
+      else throw e;
+    }
+    const proceed = await db.transaction(async tx => {
+      if (!await renewLease(tx, lease)) return false;
+      await tx.update(runs).set({ companyAttempts: sql`${runs.companyAttempts} + ${client.attempts}` }).where(eq(runs.id, lease.id));
+      if (wait) { await deferRun(tx, lease, wait); return false; }
+      if (results.length) await saveResults(tx, lease, results);
+      return true;
+    });
+    if (!proceed || !split) return proceed;
+    const mid = Math.ceil(rows.length / 2);
+    return await score(rows.slice(0, mid)) && await score(rows.slice(mid));
+  }
+  return score(work.rows.map(row => ({ key: row.key!, company: companyProfile(row.raw) })));
 }

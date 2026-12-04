@@ -5,7 +5,8 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { GET } from "../app/api/campaigns/[id]/runs/[runId]/route";
-import { campaigns, leads, processingRuns } from "../lib/db/schema";
+import { campaigns, leads, processingRuns, providerQuotas } from "../lib/db/schema";
+import type { CompanyInput } from "../lib/llm/classify";
 import { companyIdentity, companyProfile } from "../lib/processing/company-profile";
 import { createChatClient, RetryableLlmError, withLlmRetries, type ChatClient } from "../lib/llm/client";
 import type { RunLease } from "../lib/processing/run-lease";
@@ -50,8 +51,8 @@ async function drain(lease: RunLease, complete: ChatClient["complete"], size = 8
 }
 const fits: ChatClient["complete"] = async (system, input) => {
   expect(system).toBe(prompt);
-  const { key, company } = JSON.parse(input);
-  return JSON.stringify({ key, fit: company.industry === "software" && company.employees === "200" ? "fit" : "no_fit" });
+  const { companies } = JSON.parse(input) as { companies: CompanyInput[] };
+  return JSON.stringify({ decisions: companies.map(({key, company}) => ({key, fit: company.industry === "software" && company.employees === "200" ? "fit" : "no_fit"})) });
 };
 
 it("uses website or consistent name evidence and keeps ambiguous identities and segments separate", () => {
@@ -73,14 +74,14 @@ it("evaluates 3 keys for 5 leads using the best profile and the frozen prompt an
   expect(await claim()).toBeNull();
   const complete = vi.fn(fits);
   await drain(lease, complete);
-  expect(complete).toHaveBeenCalledTimes(3);
-  expect(complete.mock.calls.map(c => JSON.parse(c[1]).company.description)).toContain("First complete profile");
+  expect(complete).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(complete.mock.calls[0][1]).companies.map((c: CompanyInput) => c.company.description)).toContain("First complete profile");
   const stored = await saved(run.id);
   expect(stored.map(r => r.companyFit)).toEqual(["fit", "fit", "fit", "no_fit", "no_fit"]);
   expect(stored.map(r => r.dropReason)).toEqual([null, null, null, "company_no_fit", "company_no_fit"]);
   expect(stored.every(r => r.titleFit === null)).toBe(true);
   const result = await (await status(run.campaignId, run.id)).json();
-  expect(result).toMatchObject({ stage: "title_fit", status: "queued", companyAttempts: 3, companyEvaluations: 3,
+  expect(result).toMatchObject({ stage: "title_fit", status: "queued", companyAttempts: 1, companyEvaluations: 3,
     companyFitLeads: 3, companyNoFitLeads: 2, companyErrorLeads: 0 });
   expect(result).not.toHaveProperty("leaseToken");
   expect((await status(randomUUID(), run.id)).status).toBe(404);
@@ -94,13 +95,13 @@ it("resumes after a committed chunk and fences the expired owner even with a lat
   const factory = () => ({ model, complete });
   expect(await chunk(first, factory, 1)).toBe(true); // key preparation
   expect(await chunk(first, factory, 1)).toBe(true);
-  const committedKey = JSON.parse(complete.mock.calls[0][1]).key;
+  const committedWebsite = JSON.parse(complete.mock.calls[0][1]).companies[0].company.website;
   let deliver!: () => void;
   let started!: () => void;
   const sent = new Promise<void>(resolve => { started = resolve; });
   const late = chunk(first, () => ({ model, complete: async (_, input) => {
     started();
-    return new Promise(resolve => { deliver = () => resolve(JSON.stringify({ key: JSON.parse(input).key, fit: "fit" })); });
+    return new Promise(resolve => { deliver = () => resolve(JSON.stringify({ decisions: [{ key: JSON.parse(input).companies[0].key, fit: "fit" }] })); });
   } }), 1);
   await sent;
   await db.update(processingRuns).set({ leaseExpiresAt: new Date(0) }).where(eq(processingRuns.id, run.id));
@@ -108,7 +109,7 @@ it("resumes after a committed chunk and fences the expired owner even with a lat
   expect(replacement.token).not.toBe(first.token);
   const resumed = vi.fn(fits);
   await drain(replacement, resumed, 1);
-  expect(resumed.mock.calls.map(c => JSON.parse(c[1]).key)).not.toContain(committedKey);
+  expect(resumed.mock.calls.map(c => JSON.parse(c[1]).companies[0].company.website)).not.toContain(committedWebsite);
   const before = await saved(run.id);
   deliver();
   expect(await late).toBe(false);
@@ -120,32 +121,40 @@ it("retries rate limits and malformed replies, persists exhausted errors indepen
   const run = await queued([acme, acme, builder]);
   const lease = (await claim())!;
   vi.stubEnv("LLM_API_KEY", "test-only");
+  vi.stubEnv("GROQ_TPM", "9999999");
+  vi.stubEnv("GROQ_RPM", "999999");
   const attempts = new Map<string, number>();
   const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body));
     expect(body.model).toBe(model);
     expect(body.temperature).toBe(0);
     expect(body.response_format.json_schema.strict).toBe(true);
-    const { key, company } = JSON.parse(body.messages[1].content);
-    const n = (attempts.get(key) || 0) + 1;
-    attempts.set(key, n);
-    if (company.industry === "software" && n === 1) return new Response(null, { status: 429, headers: { "Retry-After": "0" } });
-    const content = company.industry === "software" ? JSON.stringify({ key, fit: "fit" })
+    const [{ key, company }] = JSON.parse(body.messages[1].content).companies;
+    const n = (attempts.get(company.website) || 0) + 1;
+    attempts.set(company.website, n);
+    if (company.industry === "software" && n === 1) return new Response(null, { status: 429, headers: { "Retry-After": "60" } });
+    const content = company.industry === "software" ? JSON.stringify({ decisions: [{ key, fit: "fit" }] })
       : n === 1 ? "not JSON" : n === 2 ? JSON.stringify({ key, fit: "maybe" }) : JSON.stringify({ key: "wrong", fit: "no_fit" });
     return Response.json({ choices: [{ finish_reason: "stop", message: { content } }] });
   });
   vi.stubGlobal("fetch", fetchMock);
-  while (await chunk(lease, createChatClient)) { /* drain */ }
+  while (await chunk(lease, createChatClient, 1)) { /* until quota wait */ }
+  expect(await claim()).toBeNull();
+  expect((await saved(run.id)).filter(r => r.companyFit === null).length).toBeGreaterThan(0);
+  await db.update(providerQuotas).set({ retryAt: new Date(0) });
+  await db.update(processingRuns).set({ retryAt: new Date(0) }).where(eq(processingRuns.id, run.id));
+  const resumed = (await claim())!;
+  while (await chunk(resumed, createChatClient, 1)) { /* resume */ }
   const results = await saved(run.id);
   expect(results.map(r => r.companyFit)).toEqual(["fit", "fit", "error"]);
   expect(results[2]).toMatchObject({ companyAttempts: 3, dropReason: "company_error", titleFit: null,
-    companyError: "Invalid company classification or mismatched company key." });
+    companyError: "Invalid company batch. Expected one decision per requested key." });
   expect(await (await status(run.campaignId, run.id)).json()).toMatchObject({
     companyEvaluations: 2, companyAttempts: 5, companyFitLeads: 2, companyNoFitLeads: 0, companyErrorLeads: 1,
   });
 });
 
-it("caps concurrent calls at three and hands off empty runs", async () => {
+it("scores eight companies together and hands off empty runs", async () => {
   const empty = await queued([]);
   const unused = vi.fn(fits);
   await drain((await claim())!, unused);
@@ -160,7 +169,22 @@ it("caps concurrent calls at three and hands off empty runs", async () => {
     active--;
     return fits(...args);
   });
-  expect(peak).toBe(3);
+  expect(peak).toBe(1);
+});
+
+it("splits an invalid batch and preserves valid companies from either half", async () => {
+  const run = await queued([acme, builder, enterprise]);
+  const lease = (await claim())!;
+  const sizes: number[] = [];
+  await drain(lease, async (...args) => {
+    const companies: CompanyInput[] = JSON.parse(args[1]).companies;
+    sizes.push(companies.length);
+    if (companies.length === 3) return '{"decisions":[]}';
+    return fits(...args);
+  });
+  expect(sizes).toEqual([3,3,3,2,1]);
+  expect((await saved(run.id)).map(r=>r.companyFit)).toEqual(["fit","no_fit","no_fit"]);
+  expect(await (await status(run.campaignId, run.id)).json()).toMatchObject({ companyEvaluations: 3, companyAttempts: 5 });
 });
 
 it("waits the full provider cooldown before retrying and stops on an excessive wait", async () => {

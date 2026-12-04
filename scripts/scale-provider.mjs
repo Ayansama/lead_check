@@ -5,6 +5,7 @@ if (process.env.LLM_API_KEY !== "local-scale-fixture" || !process.send) throw Er
 const originalFetch = globalThis.fetch;
 let companyCalls = 0;
 let active = 0;
+let throttled = false;
 setInterval(() => process.send?.({ type: "memory", kib: process.resourceUsage().maxRSS }), 200).unref();
 
 globalThis.fetch = async (input, init) => {
@@ -18,13 +19,18 @@ globalThis.fetch = async (input, init) => {
   } else {
     const payload = JSON.parse(body.messages[1].content);
     if (schema === "company_fit") {
-      if (companyCalls === 8 && process.env.SCALE_INTERRUPT === "1") {
+      if (!throttled && process.env.SCALE_INTERRUPT === "0") {
+        throttled = true;
+        process.send({ type: "throttled" });
+        return new Response(null, { status: 429, headers: { "Retry-After": "2" } });
+      }
+      if (companyCalls === 1 && process.env.SCALE_INTERRUPT === "1") {
         process.send({ type: "checkpoint" });
         await new Promise(() => {});
       }
       companyCalls++;
-      result = { key: payload.key, fit: payload.company.industry === "Research" ? "fit" : "no_fit" };
-      process.send({ type: "company", key: payload.key, active: ++active });
+      result = { decisions: payload.companies.map(({key, company}) => ({ key, fit: company.industry === "Research" ? "fit" : "no_fit" })) };
+      process.send({ type: "company", keys: payload.companies.map(row => row.company.website), active: ++active });
       await delay(5);
       active--;
     } else if (schema === "title_fit") {

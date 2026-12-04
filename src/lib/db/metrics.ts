@@ -17,6 +17,7 @@ export async function campaignProgress(id: string) {
       const [run] = await tx
         .select({
           stage: runs.stage,
+          retryAt: runs.retryAt, waitingProvider: runs.waitingProvider,
           status: runs.status,
           companyEvaluations: runs.companyEvaluations,
           companyAttempts: runs.companyAttempts,

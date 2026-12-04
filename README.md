@@ -22,6 +22,8 @@ The [public repository](https://github.com/Ayansama/lead_check) tracks the Railw
 - `DATABASE_URL_UNPOOLED`: Neon direct PostgreSQL connection string for migrations. Falls back to `DATABASE_URL` if omitted.
 - `LLM_API_KEY` is the server-side Groq API key for prompt generation, company scoring and title scoring.
 - `LLM_MODEL` selects the Groq chat model. It defaults to `openai/gpt-oss-20b` and must support strict JSON Schema output and temperature zero.
+- `GROQ_RPM` and `GROQ_TPM` default to 30 and 8000. Set them to the limits on your Groq account. The shared limiter targets 80% of each and reconciles estimated tokens against reported usage.
+- For optional Workers AI scoring, set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` on the server. After migration, run `npm run smoke:cloudflare` against synthetic company and title fixtures. Check the current free allocation in the Workers AI dashboard. Set `CLOUDFLARE_FALLBACK_ENABLED=true` for new runs after the smoke check passes. The fallback model is `@cf/zai-org/glm-4.7-flash`. The token and account ID stay server-side.
 
 ## Architecture
 
@@ -70,9 +72,11 @@ Next.js starts one polling loop in the same Node process as the API, including o
 
 Company keys use the website hostname, ignoring a leading `www.`. With no usable website, the key combines the cleaned company name with available geography and industry. Rows without enough identifying evidence get individual keys. An explicit CSV `Segment` separates different segment criteria. For the supplied single-segment CSV, the reviewed campaign prompt supplies the segment. The worker uses the profile with the most populated company fields for each key, breaking ties by earliest source record.
 
-The worker prepares keys in groups of 250 leads, then scores up to eight distinct companies per chunk with at most three calls in flight. Each call sends company fields and an opaque key, uses the run's frozen model and prompt, and validates the returned key and classification. Transient failures and invalid replies get up to three attempts with exponential backoff and jitter. A provider-specified wait above two minutes ends the evaluation with an error. An exhausted evaluation records `company_error` and its diagnostic on affected leads. Business rejections record `company_no_fit`.
+The worker prepares keys in groups of 250 leads and sends up to eight distinct company profiles in one request. It verifies a one-to-one match between submitted keys and returned decisions. Oversized batches split before dispatch. Repeatedly invalid batches split to isolate bad entries. Each committed company or title decision stores the provider and model. The processing run freezes its primary model, optional fallback model, and reviewed prompts at start.
 
-Each lease lasts 60 seconds and renews every 15 seconds while scoring. Lead outcomes and run counters commit together after the database checks ownership and expiry. Restarting resumes pending keys. A crash after a provider reply and before its database commit can repeat that call. Attempt counts cover committed evaluations. Run `npx vitest run src/tests/company-fit.test.ts` for deduplication, concurrency, retries and lease recovery.
+Each provider handles one request at a time. A 429 stores the account cooldown in Postgres. The worker honors retry and relevant reset headers, or backs off from 30 seconds to 15 minutes when the provider gives no usable hint. On Groq waits longer than two minutes, an eligible run tries Cloudflare. When both providers must wait, the run queues until the earlier retry time and keeps pending leads eligible. Progress reports the waiting provider and retry time. Interactive prompt generation uses Groq and returns HTTP 429 with a retry time. Schema-invalid decisions and exhausted non-quota failures remain operational errors.
+
+Each lease lasts 60 seconds and renews every 15 seconds while scoring. Lead outcomes and run counters commit together after the database checks ownership and expiry. Restarting resumes pending keys. A crash after a provider reply and before its database commit can repeat that call. Attempt counts include dispatched retries and deferred batches that reached a fenced commit. Distinct evaluation counts advance when a decision or terminal error is recorded.
 
 Run `npx vitest run src/tests/prompts.test.ts` for isolated PDF, database, provider and API tests. Run `npm run smoke:llm` for a live Groq check with a synthetic ICP. The command checks that both prompts include the segment and that the title prompt includes its decision-maker.
 
@@ -95,6 +99,12 @@ The full supplied CSV and ICP were exercised through the local production HTTP A
 The server streams CSV parsing with backpressure and writes batches of up to 250 records in a single upload transaction. After publication, preprocessing locks one campaign per transaction and checks up to 250 rows in source order. An indexed lookup of earlier normalized emails keeps the first valid occurrence across batches. Each committed chunk can be resumed by resending the file.
 
 ### Reproduce the local scale benchmark
+
+The 4 December 2026 fresh sample campaign used the supplied CSV/PDF, reviewed segment prompts and Groq on isolated PostgreSQL. Of 337 rows, 210 survived preprocessing. The worker scored 147 company keys in 21 requests, with five fit leads and 205 no-fit leads. One request scored five title keys, four titles passed, and one domain mismatch left three qualified leads. The parsed export contained three rows. Qualification took 479.74 seconds with zero classification errors. These decisions reflect that prompt and model. Cloudflare was verified separately on synthetic company and title fixtures.
+
+To reproduce the sample acceptance run, build the app and run `node scripts/verify-sample.mjs <sample-csv-path> <icp-pdf-path>` with the same PostgreSQL prerequisites as the benchmark below. The script starts a temporary local database and uses the configured real providers.
+
+On 4 December 2026 the updated production build processed the 30,000-row synthetic fixture in 85.2 seconds, including 63.5 seconds of restart and quota recovery. It scored 240 company keys in 30 successful batches plus one forced 429, then scored 166 title keys in five batches. It exported all 6,000 qualified leads with zero classification errors. Peak app RSS was 212.6 MiB. The simulated provider makes this a worker and database benchmark.
 
 On 3 December 2026 the production build processed 30,000 synthetic source records (26,775,494 bytes in 404 upload chunks) on Windows with Node 20.14 and PostgreSQL 18.4. The benchmark used a simulated provider. Campaign creation through streaming export took **84.37 seconds**, or **355.6 source records per second**. Import and preprocessing took 9.53 seconds. The total includes 61.34 seconds from process termination to observing a newly committed company batch after lease recovery. Peak resident memory was 200.7 MiB for the app and 91.9 MiB for the driver.
 

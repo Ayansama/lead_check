@@ -3,6 +3,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { CampaignError, lockActiveCampaign, type CampaignTransaction } from "../db/campaign-lock";
 import { campaigns, leads, processingRuns } from "../db/schema";
 import { createChatClient } from "../llm/client";
+import { configuredFallback } from "../llm/quota";
 import { generatePromptPair, type PromptPair } from "../llm/prompts";
 
 type Campaign = typeof campaigns.$inferSelect;
@@ -18,6 +19,7 @@ async function findRun(tx: CampaignTransaction, id: string) {
 }
 
 const runFields = {
+  fallbackModel: processingRuns.fallbackModel, retryAt: processingRuns.retryAt, waitingProvider: processingRuns.waitingProvider,
   id: processingRuns.id, campaignId: processingRuns.campaignId, createdAt: processingRuns.createdAt,
   status: processingRuns.status, stage: processingRuns.stage, model: processingRuns.model,
   companyPrompt: processingRuns.companyPrompt, companyHash: processingRuns.companyHash,
@@ -106,7 +108,7 @@ export async function startRun(id: string) {
     }
     createChatClient(); // Check server credentials before queuing the first run.
     const [run] = await tx.insert(processingRuns).values({
-      campaignId: id, companyPrompt, titlePrompt, model: promptModel,
+      campaignId: id, companyPrompt, titlePrompt, model: promptModel, fallbackModel: configuredFallback(),
       companyHash: sha256(companyPrompt), titleHash: sha256(titlePrompt),
     }).returning(runFields);
     await tx.update(leads).set({ runId: run.id }).where(and(eq(leads.campaignId, id), isNull(leads.dropReason)));
