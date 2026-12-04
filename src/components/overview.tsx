@@ -14,6 +14,7 @@ const stages = [
 export function Overview({ data }: { data: CampaignProgress }) {
   const { counts: c, run } = data;
   const active = run?.status === "queued" || run?.status === "running";
+  const terminal = data.status === "completed" || data.status === "completed_with_errors";
   const current = run ? stages.indexOf(label(run.stage)) : -1;
   const work: Record<string, [number, number]> = {
     company_fit: [c.companyFit + c.companyNoFit + c.companyError, c.survivors],
@@ -106,17 +107,15 @@ export function Overview({ data }: { data: CampaignProgress }) {
       <div className="tiles">
         <Metric name="Imported leads" value={c.imported} />
         <Metric name="After preprocessing" value={c.survivors} />
-        <Metric name="Company fit" value={c.companyFit} />
-        <Metric name="Title fit" value={c.titleFit} />
-        <Metric name="Qualified leads" value={c.qualified} accent />
+        <Metric name="Company fit" value={terminal || current >= 2 ? c.companyFit : "Not started"} />
+        <Metric name="Title fit" value={terminal || current >= 3 ? c.titleFit : "Not started"} />
+        <Metric name="Qualified leads" value={terminal ? c.qualified : "Pending"} accent={terminal} />
       </div>
-      <section className="panel">
-        <div className="section-head">
-          <h2>Processing breakdown</h2>
-        </div>
-        <div className="grid sm:grid-cols-2 xl:grid-cols-3">
+      <details className="panel" open={terminal}>
+        <summary className="section-head cursor-pointer font-semibold">Processing breakdown</summary>
+        <div className="grid border-t sm:grid-cols-2 xl:grid-cols-3">
           {breakdown.map(([title, rows]) => (
-            <section key={title} className="border-t p-5">
+            <section key={title} className="p-5">
               <h3 className="mb-3 font-semibold">{title}</h3>
               <dl className="space-y-2">
                 {rows.map(([name, n]) => (
@@ -129,7 +128,7 @@ export function Overview({ data }: { data: CampaignProgress }) {
             </section>
           ))}
         </div>
-      </section>
+      </details>
     </div>
   );
 }

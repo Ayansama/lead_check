@@ -75,6 +75,15 @@ export function CampaignDetail({
         </TabsList>
         <TabsContent value="overview">
           <div className="stack">
+            {terminal && (
+              <section className="panel flex flex-wrap items-center justify-between gap-4 p-5">
+                <div>
+                  <h2>{data.counts.qualified.toLocaleString("en-US")} qualified leads</h2>
+                  <p className="muted mt-1">From {data.counts.imported.toLocaleString("en-US")} imported leads.</p>
+                </div>
+                <Button onClick={() => setTab("leads")}>View lead results</Button>
+              </section>
+            )}
             {!frozen && (
               <div>
                 <Button onClick={() => setTab(ready ? "prompts" : "files")}>
@@ -83,11 +92,6 @@ export function CampaignDetail({
               </div>
             )}
             <Overview data={data} />
-            {terminal && (
-              <div>
-                <Button onClick={() => setTab("leads")}>View lead results</Button>
-              </div>
-            )}
           </div>
         </TabsContent>
         <TabsContent value="prompts" forceMount hidden={tab !== "prompts"}>
@@ -117,19 +121,14 @@ export function CampaignDetail({
                   <dt className="font-semibold">ICP PDF</dt>
                   <dd>{campaign.icpFilename || "Awaiting upload"}</dd>
                 </div>
-                {campaign.importHeaders && (
-                  <div>
-                    <dt className="font-semibold">CSV columns ({campaign.importHeaders.length})</dt>
-                    <dd className="muted">{campaign.importHeaders.join(", ")}</dd>
-                  </div>
-                )}
-                {campaign.importSha256 && (
-                  <div>
-                    <dt className="font-semibold">CSV SHA-256</dt>
-                    <dd className="break-all font-mono text-xs">{campaign.importSha256}</dd>
-                  </div>
-                )}
               </dl>
+              {(campaign.importHeaders || campaign.importSha256) && (
+                <details className="border-t pt-3">
+                  <summary className="cursor-pointer font-medium">Technical file details</summary>
+                  {campaign.importHeaders && <p className="muted mt-3"><strong>CSV columns ({campaign.importHeaders.length}):</strong> {campaign.importHeaders.join(", ")}</p>}
+                  {campaign.importSha256 && <p className="mt-3 break-all font-mono text-xs"><strong>CSV SHA-256:</strong> {campaign.importSha256}</p>}
+                </details>
+              )}
             </div>
             {!frozen && <CampaignFiles campaign={campaign} onSaved={() => setTab("prompts")} />}
           </div>

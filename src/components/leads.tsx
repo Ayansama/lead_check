@@ -66,6 +66,10 @@ export function Leads({
         )}
       </div>
       <div className="flex flex-wrap gap-3 border-t px-5 py-3">
+        {terminal && <div className="flex w-full flex-wrap items-center gap-2">
+          <Button size="sm" variant={selected.status === "qualified" ? "default" : "outline"} onClick={() => { setSelected({ companyFit: "", titleFit: "", status: "qualified" }); setPage(1); }}>Qualified leads</Button>
+          {Object.values(selected).some(Boolean) && <Button size="sm" variant="ghost" onClick={() => { setSelected({ companyFit: "", titleFit: "", status: "" }); setPage(1); }}>Clear filters</Button>}
+        </div>}
         {(Object.keys(filters) as (keyof typeof filters)[]).map((key) => (
           <div key={key} className="field">
             <label htmlFor={key}>{names[key]}</label>
@@ -117,8 +121,8 @@ export function Leads({
                   <TableCell>{row.cleanFirstName ?? row.raw["First Name"]}</TableCell>
                   <TableCell>{row.cleanCompanyName ?? row.raw["Company Name"]}</TableCell>
                   <TableCell>{row.raw.Title}</TableCell>
-                  <TableCell>{row.companyFit ? <Status value={row.companyFit} /> : "—"}</TableCell>
-                  <TableCell>{row.titleFit ? <Status value={row.titleFit} /> : "—"}</TableCell>
+                  <TableCell>{row.companyFit ? <Status value={row.companyFit} /> : row.dropReason ? "Not evaluated" : "Pending"}</TableCell>
+                  <TableCell>{row.titleFit ? <Status value={row.titleFit} /> : row.dropReason ? "Not evaluated" : "Pending"}</TableCell>
                   <TableCell>
                     {row.dropReason ? label(row.dropReason) : row.qualified ? "Qualified" : "Pending"}
                     {(row.companyError || row.titleError) && (

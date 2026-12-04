@@ -70,7 +70,7 @@ export function Prompts({
         <p className="muted mt-1">
           {run
             ? "Frozen at the start of qualification."
-            : "Review both drafts before starting qualification."}
+            : "These drafts use the uploaded ICP. Review both before starting qualification; they become read-only when processing starts."}
         </p>
       </div>
       {!ready && !run && (
@@ -82,6 +82,7 @@ export function Prompts({
       )}
       {!run && !drafts.model && ready && (
         <div>
+          <p className="muted mb-3">Generate company and title criteria from your ICP PDF, then check and edit them before starting.</p>
           <Button disabled={!!busy} onClick={() => act("Generate prompts")}>
             {busy ? "Generating…" : "Generate prompts"}
           </Button>
@@ -90,6 +91,12 @@ export function Prompts({
       {(run || drafts.model) && (
         <>
           <p className="muted">Model · {run?.model ?? drafts.model}</p>
+          {!run && (
+            <div className="rounded-lg border bg-white p-4 text-sm">
+              <strong>Before you start</strong>
+              <p className="muted mt-1">Check core company criteria, optional signals, disqualifiers, and equivalent buyer titles against the ICP. Edit either draft if needed.</p>
+            </div>
+          )}
           {(["company", "title"] as const).map((key) => (
             <Card key={key}>
               <CardContent className="field">
@@ -106,8 +113,8 @@ export function Prompts({
                 ) : (
                   <Textarea
                     id={key + "-prompt"}
-                    rows={7}
-                    className="min-h-36"
+                    rows={14}
+                    className="min-h-64 leading-relaxed"
                     value={key === "company" ? company : title}
                     disabled={!!busy}
                     onChange={(e) => {
@@ -121,6 +128,7 @@ export function Prompts({
           ))}
           {!run && (
             <div className="flex flex-wrap gap-2">
+              <p className="muted w-full" role="status">{dirty ? "Unsaved changes. Starting qualification saves these drafts first." : "All prompt changes saved."}</p>
               <Button
                 variant="outline"
                 disabled={!!busy || !dirty || !company.trim() || !title.trim()}

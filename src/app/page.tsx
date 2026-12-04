@@ -46,7 +46,7 @@ export default async function Home() {
             value={rows.filter((r) => ["queued", "running"].includes(r.status ?? "")).length}
           />
           <Metric
-            name="Completed"
+            name="Finished"
             value={rows.filter((r) => r.status?.startsWith("completed")).length}
             accent
           />

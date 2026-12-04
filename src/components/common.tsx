@@ -48,11 +48,11 @@ export function Crumb({ current }: { current?: string }) {
   );
 }
 
-export function Metric({ name, value, accent }: { name: string; value: number; accent?: boolean }) {
+export function Metric({ name, value, accent }: { name: string; value: number | string; accent?: boolean }) {
   return (
     <div className={accent ? "metric accent-tile" : "metric"}>
       <small>{name}</small>
-      <strong>{value.toLocaleString("en-US")}</strong>
+      <strong>{typeof value === "number" ? value.toLocaleString("en-US") : value}</strong>
     </div>
   );
 }
