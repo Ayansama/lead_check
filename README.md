@@ -1,18 +1,16 @@
-# roister
+# LeadCheck
 
-Lead list qualification from a CSV and a text-based ICP PDF, with reviewable prompts, stage counts, and a qualified-leads export.
+LeadCheck uses AI to check whether companies and job titles in a lead list match your ideal customer profile (ICP). Upload a CSV and a text-based ICP PDF, review the scoring prompts, and export qualified leads. You can also see why individual leads were rejected.
 
-## Overview
-
-Live: [leadcheck-production.up.railway.app](https://leadcheck-production.up.railway.app/) · Repository: [Ayansama/lead_check](https://github.com/Ayansama/lead_check)
+[Try LeadCheck on Railway](https://leadcheck-production.up.railway.app/) · [View the source on GitHub](https://github.com/Ayansama/lead_check)
 
 The first load may be slow if the host has been sleeping.
 
 ## Quick start
 
-1. Open the live app, create a campaign, and upload the required lead-list CSV and ICP PDF documents.
-2. Generate the two prompts, review or edit them, then select **Start qualification**. The Overview tab shows progress and counts while the worker runs.
-3. Open **Leads** to filter outcomes and export the qualified CSV. [Expected outcomes for the sample dataset](samples/roister_cloud_devops_expected.csv) are included; actual LLM decisions may vary.
+1. Create a campaign in [LeadCheck](https://leadcheck-production.up.railway.app/). Upload your own files or try the [sample lead list](samples/roister_cloud_devops_test.csv) and [sample ICP](samples/Roister_ICP_v6_cloud_devops_segment.pdf).
+2. Generate and review the prompts for company fit and job title fit, then select **Start qualification**. Follow progress in **Overview**.
+3. Open **Leads** to filter results and export qualified leads as a CSV. Compare the sample run with the [expected results](samples/roister_cloud_devops_expected.csv). Model decisions may vary.
 
 ## How the pipeline works
 
@@ -94,9 +92,11 @@ The benchmark creates and removes its own temporary database, exercises migratio
 
 ## Local setup
 
-Prerequisites: Node.js and npm compatible with the pinned Next.js version, a Neon Postgres database, and a Groq API key. Tested with Node 20.14.0 and npm 10.9.2. Clone [the repository](https://github.com/Ayansama/lead_check), enter its `roister` directory, and install the dependencies from [`package-lock.json`](package-lock.json):
+You need Node.js and npm, a Neon Postgres database, and a Groq API key. LeadCheck was tested with Node.js 20.14.0 and npm 10.9.2.
 
 ```sh
+git clone https://github.com/Ayansama/lead_check.git
+cd lead_check
 npm ci
 ```
 
@@ -107,7 +107,7 @@ npm run db:migrate
 npm run dev
 ```
 
-Open the local URL printed by Next.js and follow the reviewer steps above. The production start command is `npm start`; it runs migrations before `next start`. For the checks:
+Open the local URL printed by Next.js and follow the [quick start](#quick-start) with the local app. The production start command is `npm start`; it runs migrations before `next start`. For the checks:
 
 ```sh
 npm run lint
