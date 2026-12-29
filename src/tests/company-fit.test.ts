@@ -55,6 +55,22 @@ const fits: ChatClient["complete"] = async (system, input) => {
   return JSON.stringify({ decisions: companies.map(({key, company}) => ({key, fit: company.industry === "software" && company.employees === "200" ? "fit" : "no_fit"})) });
 };
 
+it("schedules the earliest retry or lease expiry and ignores archived and finished campaigns", async () => {
+  const { nextWakeDelay } = await import("../lib/processing/worker");
+  expect(await nextWakeDelay()).toBeNull();
+  const pending = await queued([]);
+  const leased = await queued([]);
+  await db.update(processingRuns).set({ retryAt: new Date(Date.now() + 120000) }).where(eq(processingRuns.id, pending.id));
+  await db.update(processingRuns).set({ status: "running", leaseExpiresAt: new Date(Date.now() + 60000) })
+    .where(eq(processingRuns.id, leased.id));
+  expect(await nextWakeDelay()).toBeGreaterThan(50000);
+  expect(await nextWakeDelay()).toBeLessThanOrEqual(61000);
+  await db.update(campaigns).set({ archivedAt: new Date() }).where(eq(campaigns.id, leased.campaignId));
+  expect(await nextWakeDelay()).toBeGreaterThan(110000);
+  await db.update(processingRuns).set({ status: "completed" }).where(eq(processingRuns.id, pending.id));
+  expect(await nextWakeDelay()).toBeNull();
+});
+
 it("uses website or consistent name evidence and keeps ambiguous identities and segments separate", () => {
   const key = (raw: Record<string, string>, record = 1) => companyIdentity(raw, record).key;
   expect(key(acme)).toBe(key({ "Company Website": "ACME.com/about" }, 7));

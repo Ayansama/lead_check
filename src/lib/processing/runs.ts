@@ -5,6 +5,7 @@ import { campaigns, leads, processingRuns } from "../db/schema";
 import { createChatClient } from "../llm/client";
 import { configuredFallback } from "../llm/quota";
 import { generatePromptPair, type PromptPair } from "../llm/prompts";
+import { wakeQualificationWorker } from "./worker-schedule";
 
 type Campaign = typeof campaigns.$inferSelect;
 const sha256 = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
@@ -98,7 +99,7 @@ export async function editDrafts(id: string, edit: Partial<PromptPair>) {
 
 export async function startRun(id: string) {
   const { db } = await loadDatabase();
-  return db.transaction(async tx => {
+  const result = await db.transaction(async tx => {
     const campaign = await lockActiveCampaign(tx, id);
     const existing = await findRun(tx, id);
     if (existing) return { run: existing, created: false };
@@ -115,4 +116,6 @@ export async function startRun(id: string) {
     await tx.update(campaigns).set({ status: "queued" }).where(eq(campaigns.id, id));
     return { run, created: true };
   });
+  if (result.created) wakeQualificationWorker();
+  return result;
 }

@@ -7,6 +7,7 @@ import { db } from "../db/index";
 import { campaigns, processingRuns as runs } from "../db/schema";
 import { activeCampaign, leaseDuration, renewLease, type RunLease } from "./run-lease";
 import { processCompanyChunk } from "./company-fit";
+import { registerWorker } from "./worker-schedule";
 
 const handlers: Record<string, (lease: RunLease) => Promise<boolean>> = {
   company_fit: processCompanyChunk,
@@ -55,18 +56,19 @@ async function workOnce() {
   return true;
 }
 
+export async function nextWakeDelay() {
+  // Use the same database clock as claimRun. A ready but locked row gets a short retry.
+  const [next] = await db.select({
+    delay: sql<number | null>`ceil(extract(epoch from (min(case
+      when ${runs.status} = 'queued' then coalesce(${runs.retryAt}, clock_timestamp())
+      else greatest(${runs.leaseExpiresAt}, ${runs.retryAt})
+    end) - clock_timestamp())) * 1000)`,
+  }).from(runs).where(and(activeCampaign, inArray(runs.status, ["queued", "running"]),
+    inArray(runs.stage, Object.keys(handlers))));
+  if (next.delay === null) return null;
+  return Number(next.delay) <= 0 ? 2000 : Number(next.delay);
+}
+
 export function startQualificationWorker() {
-  const runtime = globalThis as typeof globalThis & { roisterQualificationWorker?: boolean };
-  if (runtime.roisterQualificationWorker) return;
-  runtime.roisterQualificationWorker = true;
-  async function poll() {
-    let busy = false;
-    try {
-      busy = await workOnce();
-    } catch {
-      console.error("Qualification worker could not finish its current operation. Pending work will be retried.");
-    }
-    setTimeout(poll, busy ? 0 : 2000).unref();
-  }
-  void poll();
+  registerWorker(async () => await workOnce() ? 0 : nextWakeDelay());
 }

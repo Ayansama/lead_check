@@ -60,7 +60,7 @@ Prompt generation extracts text from a PDF, drafts separate company/title criter
 | `processing_runs` | One per campaign; frozen prompts/model, stage, lease, attempts, and evaluation counts.       |
 | `provider_quotas` | Per-provider retry time and consecutive 429 count.                                           |
 
-The worker starts from [Next instrumentation](src/instrumentation.ts) and polls for eligible runs, so it needs a long-running Node service. A request-only serverless deployment would not keep this in-process worker alive between requests.
+The worker starts from [Next instrumentation](src/instrumentation.ts) and checks for unfinished runs. Starting a campaign wakes the worker as soon as Postgres saves the run. When only deferred or leased runs remain, the worker schedules its next check for the earliest retry or lease expiry. With no pending work, it stops querying Postgres. This design assumes one long-running Node process that handles both the API and the worker.
 
 ## Processing large lead lists
 
@@ -142,12 +142,12 @@ npm test
 npm run build
 ```
 
-Lint and the production build pass. The Vitest suite has **114 passing tests across 10 files**, covering campaign lifecycle, migrations and import replay, PDF/prompt validation and snapshots, company/title batching, quota fallback and errors, restart-safe leases, progress counts, filtering, and CSV export. The 30,000-row benchmark provides an additional end-to-end check with a temporary real Postgres server and simulated LLM responses. Vitest uses PGlite and mocked chat clients. Run `npm run smoke:llm` with credentials set to check the real provider.
+Lint and the production build pass. The Vitest suite has **119 passing tests across 11 files**, covering campaign lifecycle, migrations and import replay, PDF/prompt validation and snapshots, company/title batching, quota fallback and errors, idle worker wakeups, retry scheduling, lease recovery, progress counts, filtering, and CSV export. The 30,000-row benchmark provides an additional end-to-end check with a temporary real Postgres server and simulated LLM responses. Vitest uses PGlite and mocked chat clients. Run `npm run smoke:llm` with credentials set to check the real provider.
 
 The [cleaning tests](src/tests/cleaning.test.ts) include these assignment examples verbatim: `Dr. Mary Ann` → `Mary`; `Jane Smith` → `Jane Smith`; `Dr. Jane` → `Jane`; `Prof. John` → `John`; `Acme Inc` → `Acme`; `Northwind LLC` → `Northwind`; `Example Ltd.` → `Example`; `Forceget Supply Chain Logistics - Powered by AI` → `Forceget Supply Chain Logistics`; and `TFWW, Inc (TForce Worldwide)` → `TForce Worldwide`. The same file checks `jane@gmail.com` at `acme.com` versus `gmail.com`, `lee@otherco.com` at `acme.com`, and `pat@acme.io` / `john@acme.com` at `acme.com`. [Company-fit tests](src/tests/company-fit.test.ts) use a software ICP with 51–500 employees and example records for software/200, construction/200, and software/5,000; the chat decision in that test is mocked. [Qualification tests](src/tests/qualification.test.ts) exercise `Chief Technology Officer` and `Marketing Manager`, including a 40/40/1 title batch.
 
 ## Deployment
 
-Deploy this repository as **one persistent Node service** on Railway, backed by Neon Postgres. Set the variables from the table as Railway service variables; use the pooled Neon URL at runtime and the unpooled URL for migrations. Configure the service to build with `npm run build` and start with `npm start`. The [start script](package.json) applies Drizzle migrations before launching Next.js; [instrumentation](src/instrumentation.ts) starts the worker in the Node process once a database URL is present. Keep that process running for background work and resume after restarts.
+Deploy as **one Node web service** on Render or Railway, backed by Neon Postgres. Set the environment variables above, use `npm ci && npm run build` to build, and start with `npm start`. The [start script](package.json) applies migrations before launching Next.js. If the host sleeps, pending work resumes when the service starts again.
 
-`GET /api/health` checks the database with `SELECT 1` and returns `200` with `ok: true` when connected, or `503` when unavailable. It is a database check, not proof that a campaign has finished.
+Use `GET /api/live` for Render’s **Health Check Path**. It verifies that the web server responds without querying Neon. Use `GET /api/health` to check database connectivity manually. It runs `SELECT 1` and returns `200` on success or `503` on failure. Frequent calls to this endpoint can keep Neon awake.
